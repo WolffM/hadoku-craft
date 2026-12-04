@@ -22,8 +22,8 @@ import type { RiftboundDeck, RiftboundDeckSlot } from '../../../types'
 
 const CDN_BASE = 'https://cdn.piltoverarchive.com/cards'
 
-const nameToId: Record<string, string> = nameToIdRaw as Record<string, string>
-const nameVariants: Record<string, string[]> = nameVariantsRaw as Record<string, string[]>
+const nameToId: Record<string, string> = nameToIdRaw
+const nameVariants: Record<string, string[]> = nameVariantsRaw
 
 const ID_PATTERN = /^([A-Za-z]{2,5})-(\d{1,4})([a-z]?)$/
 

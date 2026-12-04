@@ -14,7 +14,7 @@
  * that. Mode-specific controls (textareas, sliders, etc.) live as children.
  */
 
-import React from 'react'
+import type React from 'react'
 
 interface SettingsPanelProps {
   /** Top-level card-like wrapper. Optional `className` allows mode-specific extras. */

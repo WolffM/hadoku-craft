@@ -3,7 +3,7 @@
  * Settings panel for Simple Tiling and Duplex modes
  */
 
-import React from 'react'
+import type React from 'react'
 import { NumberInput } from '@wolffm/task-ui-components'
 import type { PaperSizeKey, TileSizeKey, PositionOption, LayoutInfo } from '../../domain/types'
 import { PAPER_SIZES, TILE_SIZES, POSITION_OPTIONS } from '../../domain/constants'

@@ -153,9 +153,7 @@ export async function generateCalibrationSheet(
           const data = line.slice(6)
           try {
             const parsed = JSON.parse(data) as
-              | CalibrationProgress
-              | CalibrationResponse
-              | { success: false; error: string }
+              CalibrationProgress | CalibrationResponse | { success: false; error: string }
 
             // Check if this is a progress update
             if ('step' in parsed && 'total' in parsed) {

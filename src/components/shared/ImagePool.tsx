@@ -7,7 +7,14 @@
  * attach its own metadata onto the loaded PooledImage.
  */
 
-import React, { useCallback, useRef, useState } from 'react'
+import {
+  type ChangeEvent,
+  type DragEvent as ReactDragEvent,
+  type ReactNode,
+  useCallback,
+  useRef,
+  useState
+} from 'react'
 import { logger } from '@wolffm/logger/client'
 import type { PooledImage } from '../../domain/types'
 import { ACCEPTED_IMAGE_TYPES, ACCEPTED_EXTENSIONS } from '../../domain/constants'
@@ -29,13 +36,13 @@ export interface ImagePoolProps<T extends PooledImage> {
   /** Heading text shown above the dropzone. */
   title?: string
   /** Optional content rendered next to the title (e.g. coverage stats). */
-  rightSlot?: React.ReactNode
+  rightSlot?: ReactNode
   /**
    * Per-image overlay/badge (e.g. "used" in collage layout). Receives the
    * decorated image; returns React node to render absolute-positioned over
    * the thumbnail.
    */
-  renderBadge?: (image: T) => React.ReactNode
+  renderBadge?: (image: T) => ReactNode
   /** Whether to highlight an image (e.g. when used in current collage). */
   isHighlighted?: (image: T) => boolean
   /** Override allowed MIME types. Defaults to ACCEPTED_IMAGE_TYPES. */
@@ -124,7 +131,7 @@ export function ImagePool<T extends PooledImage = PooledImage>({
   )
 
   const handleDrop = useCallback(
-    (e: React.DragEvent) => {
+    (e: ReactDragEvent) => {
       e.preventDefault()
       e.stopPropagation()
       setIsDragOver(false)
@@ -135,20 +142,20 @@ export function ImagePool<T extends PooledImage = PooledImage>({
     [handleFiles]
   )
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
+  const handleDragOver = useCallback((e: ReactDragEvent) => {
     e.preventDefault()
     e.stopPropagation()
     setIsDragOver(true)
   }, [])
 
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
+  const handleDragLeave = useCallback((e: ReactDragEvent) => {
     e.preventDefault()
     e.stopPropagation()
     setIsDragOver(false)
   }, [])
 
   const handleInputChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+    (e: ChangeEvent<HTMLInputElement>) => {
       if (e.target.files && e.target.files.length > 0) {
         void handleFiles(e.target.files)
         e.target.value = ''

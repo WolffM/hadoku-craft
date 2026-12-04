@@ -41,7 +41,7 @@ import nameToIdRaw from './riftbound-index.json'
 
 const CDN_BASE = 'https://cdn.piltoverarchive.com/cards'
 
-const nameToId: Record<string, string> = nameToIdRaw as Record<string, string>
+const nameToId: Record<string, string> = nameToIdRaw
 
 interface RiftboundEntryFields {
   setCode: string
