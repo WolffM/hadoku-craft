@@ -53,12 +53,12 @@ export interface ModeActions {
   setStickerSettings: (s: Partial<PrintToolState['stickerSettings']>) => void
 }
 
-export interface RenderSettingsArgs {
+interface RenderSettingsArgs {
   state: PrintToolState
   actions: ModeActions
 }
 
-export interface ProcessArgs {
+interface ProcessArgs {
   state: PrintToolState
   /** Report progress to the floating overlay. Pass null to clear. */
   reportProgress: (p: ProcessingProgressUpdate | null) => void
