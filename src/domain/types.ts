@@ -246,7 +246,7 @@ export type PrintToolAction =
   | { type: 'RESET' }
 
 /** Modes whose state holds a list of pool images. */
-export type PoolKey = 'collageImages' | 'tcgCustomImages' | 'stickerImages'
+type PoolKey = 'collageImages' | 'tcgCustomImages' | 'stickerImages'
 
 /**
  * Generic pool-mutation action. One action covers collage/tcg/sticker —
@@ -256,7 +256,7 @@ export type PoolKey = 'collageImages' | 'tcgCustomImages' | 'stickerImages'
  * `collageResult` (a stale layout would now reference dropped image ids).
  * The reducer handles this.
  */
-export type PoolAction =
+type PoolAction =
   | { type: 'POOL_ADD'; pool: 'collageImages'; payload: CollagePoolImage[] }
   | { type: 'POOL_ADD'; pool: 'tcgCustomImages'; payload: TcgCustomImage[] }
   | { type: 'POOL_ADD'; pool: 'stickerImages'; payload: StickerImage[] }
