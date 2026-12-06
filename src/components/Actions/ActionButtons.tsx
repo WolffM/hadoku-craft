@@ -26,6 +26,40 @@ interface ActionButtonsProps {
   onError: (error: string) => void
 }
 
+interface DownloadGroupProps {
+  label: string
+  isExporting: boolean
+  onPng: () => void
+  onTiff: () => void
+}
+
+/** A labelled PNG/TIFF button pair. TIFF goes through the API, so both lock while it runs. */
+function DownloadGroup({ label, isExporting, onPng, onTiff }: DownloadGroupProps) {
+  return (
+    <div className="craft-actions__download-group">
+      <span className="craft-actions__download-label">{label}</span>
+      <div className="craft-actions__download-buttons">
+        <button
+          type="button"
+          className="craft-actions__button craft-actions__button--secondary"
+          onClick={onPng}
+          disabled={isExporting}
+        >
+          PNG
+        </button>
+        <button
+          type="button"
+          className="craft-actions__button craft-actions__button--secondary"
+          onClick={onTiff}
+          disabled={isExporting}
+        >
+          {isExporting ? 'Exporting...' : 'TIFF'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function ActionButtons({
   mode,
   canProcess,
@@ -156,82 +190,35 @@ export function ActionButtons({
 
       {result && result.sheets && result.sheets.length > 1 && (
         <div className="craft-actions__downloads">
-          <div className="craft-actions__download-group">
-            <span className="craft-actions__download-label">All {result.sheets.length} Sheets</span>
-            <div className="craft-actions__download-buttons">
-              <button
-                type="button"
-                className="craft-actions__button craft-actions__button--secondary"
-                onClick={() => {
-                  void handleDownloadAllSheets('png')
-                }}
-                disabled={isExporting}
-              >
-                PNG
-              </button>
-              <button
-                type="button"
-                className="craft-actions__button craft-actions__button--secondary"
-                onClick={() => {
-                  void handleDownloadAllSheets('tiff')
-                }}
-                disabled={isExporting}
-              >
-                {isExporting ? 'Exporting...' : 'TIFF'}
-              </button>
-            </div>
-          </div>
+          <DownloadGroup
+            label={`All ${result.sheets.length} Sheets`}
+            isExporting={isExporting}
+            onPng={() => {
+              void handleDownloadAllSheets('png')
+            }}
+            onTiff={() => {
+              void handleDownloadAllSheets('tiff')
+            }}
+          />
         </div>
       )}
 
       {result && (
         <div className="craft-actions__downloads">
-          <div className="craft-actions__download-group">
-            <span className="craft-actions__download-label">
-              {isDuplex ? 'Front Sheet' : 'Download'}
-            </span>
-            <div className="craft-actions__download-buttons">
-              <button
-                type="button"
-                className="craft-actions__button craft-actions__button--secondary"
-                onClick={() => handleDownloadPng(result.frontCanvas, isDuplex ? '-front' : '')}
-                disabled={isExporting}
-              >
-                PNG
-              </button>
-              <button
-                type="button"
-                className="craft-actions__button craft-actions__button--secondary"
-                onClick={() => onTiffDownloadClick(result.frontCanvas, isDuplex ? '-front' : '')}
-                disabled={isExporting}
-              >
-                {isExporting ? 'Exporting...' : 'TIFF'}
-              </button>
-            </div>
-          </div>
+          <DownloadGroup
+            label={isDuplex ? 'Front Sheet' : 'Download'}
+            isExporting={isExporting}
+            onPng={() => handleDownloadPng(result.frontCanvas, isDuplex ? '-front' : '')}
+            onTiff={() => onTiffDownloadClick(result.frontCanvas, isDuplex ? '-front' : '')}
+          />
 
           {isDuplex && result.backCanvas && (
-            <div className="craft-actions__download-group">
-              <span className="craft-actions__download-label">Back Sheet</span>
-              <div className="craft-actions__download-buttons">
-                <button
-                  type="button"
-                  className="craft-actions__button craft-actions__button--secondary"
-                  onClick={() => handleDownloadPng(result.backCanvas!, '-back')}
-                  disabled={isExporting}
-                >
-                  PNG
-                </button>
-                <button
-                  type="button"
-                  className="craft-actions__button craft-actions__button--secondary"
-                  onClick={() => onTiffDownloadClick(result.backCanvas!, '-back')}
-                  disabled={isExporting}
-                >
-                  {isExporting ? 'Exporting...' : 'TIFF'}
-                </button>
-              </div>
-            </div>
+            <DownloadGroup
+              label="Back Sheet"
+              isExporting={isExporting}
+              onPng={() => handleDownloadPng(result.backCanvas!, '-back')}
+              onTiff={() => onTiffDownloadClick(result.backCanvas!, '-back')}
+            />
           )}
         </div>
       )}
