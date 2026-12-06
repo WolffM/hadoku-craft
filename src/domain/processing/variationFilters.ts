@@ -19,7 +19,7 @@ import type React from 'react'
  * Many ImageMagick operations have no direct CSS equivalent,
  * so this is a best-effort preview approximation.
  */
-export function imageMagickArgsToCssFilter(args: readonly string[]): string {
+function imageMagickArgsToCssFilter(args: readonly string[]): string {
   const filters: string[] = []
 
   for (let i = 0; i < args.length; i++) {

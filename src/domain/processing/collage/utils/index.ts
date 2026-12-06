@@ -4,8 +4,6 @@
  */
 
 export {
-  rectsIntersect,
-  hasCollision,
   findMinY,
   findMaxY,
   findMinX,

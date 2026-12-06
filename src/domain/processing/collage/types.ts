@@ -70,4 +70,4 @@ export interface CreateCollageResult {
  */
 export type FreeRect = CollageRect
 
-export type { CollagePoolImage, CollageRect, PlacedImage, CollageSettings, CollageLayoutResult }
+export type { CollageRect, PlacedImage }

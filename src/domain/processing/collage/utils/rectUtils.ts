@@ -7,36 +7,6 @@
 import type { CollageRect, PlacedImage } from '../types'
 
 /**
- * Check if two rectangles intersect (with a tolerance for gaps)
- */
-export function rectsIntersect(a: CollageRect, b: CollageRect, tolerance = 0): boolean {
-  return !(
-    a.x + a.width + tolerance <= b.x ||
-    b.x + b.width + tolerance <= a.x ||
-    a.y + a.height + tolerance <= b.y ||
-    b.y + b.height + tolerance <= a.y
-  )
-}
-
-/**
- * Check if a rectangle collides with any existing placements
- */
-export function hasCollision(
-  rect: CollageRect,
-  placements: PlacedImage[],
-  excludeId: string,
-  gap: number
-): boolean {
-  for (const p of placements) {
-    if (p.imageId === excludeId) continue
-    if (rectsIntersect(rect, p.rect, gap)) {
-      return true
-    }
-  }
-  return false
-}
-
-/**
  * Find the minimum Y position a rect can move to without collision
  */
 export function findMinY(

@@ -10,7 +10,7 @@ import { guillotineAlgorithm } from './guillotine'
 import { spiralAlgorithm } from './spiral'
 import { treemapAlgorithm } from './treemap'
 
-export const algorithms: Record<CollageAlgorithm, CollageAlgorithmFn> = {
+const algorithms: Record<CollageAlgorithm, CollageAlgorithmFn> = {
   'ffd-row': ffdRowAlgorithm,
   masonry: masonryAlgorithm,
   guillotine: guillotineAlgorithm,
@@ -21,5 +21,3 @@ export const algorithms: Record<CollageAlgorithm, CollageAlgorithmFn> = {
 export function getAlgorithm(name: CollageAlgorithm): CollageAlgorithmFn {
   return algorithms[name]
 }
-
-export { ffdRowAlgorithm, masonryAlgorithm, guillotineAlgorithm, spiralAlgorithm, treemapAlgorithm }

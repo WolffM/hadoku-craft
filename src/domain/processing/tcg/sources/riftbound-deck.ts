@@ -136,7 +136,7 @@ async function fetchVariantAsDataUrl(id: string): Promise<string | null> {
  * Concurrency is capped so we don't open 200 sockets at once on a deck
  * with many alt-art variants.
  */
-export async function prefetchVariantImages(
+async function prefetchVariantImages(
   slots: RiftboundDeckSlot[],
   onProgress?: (current: number, total: number) => void,
   concurrency = 6

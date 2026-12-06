@@ -5,7 +5,7 @@
 
 export { createCollageCanvas } from './createCollageCanvas'
 export type { CollageProgress } from './createCollageCanvas'
-export { algorithms, getAlgorithm } from './algorithms'
+export { getAlgorithm } from './algorithms'
 export { optimizeScaleFactor, imagesToDimensions } from './optimization'
 export { SeededRandom, biasedShuffleByArea, generateSeed } from './randomization'
 export type {
