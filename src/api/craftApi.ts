@@ -240,7 +240,7 @@ export async function exportToTiff(imageBase64: string, dpi: number): Promise<Ex
   }
 }
 
-export interface StickerApiInput {
+interface StickerApiInput {
   filename: string
   /** Base64 (no data: prefix) */
   data: string
