@@ -73,7 +73,6 @@
     "@wolffm/themes": "5.14.24",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.9",
-    "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^14.0.0",
     "happy-dom": "^21.0.4",
