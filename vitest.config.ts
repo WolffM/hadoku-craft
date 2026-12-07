@@ -11,6 +11,10 @@ export default defineConfig({
     environment: 'happy-dom',
     include: ['src/**/*.test.{ts,tsx}'],
     globals: false,
+    // The fleet's CI budget (hadoku_site#774): a claw stalled under load runs a
+    // 150 ms test past 5 s, so CI waits 30 s; locally the defaults still catch a hang.
+    testTimeout: process.env.CI ? 30_000 : 5_000,
+    hookTimeout: process.env.CI ? 30_000 : 10_000,
     // The JSON report is what CI's report-tests step posts to the fleet test
     // store. In the config, not on the CLI: a CLI --reporter replaces these.
     reporters: ['default', 'json'],
