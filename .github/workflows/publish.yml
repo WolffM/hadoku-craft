@@ -24,6 +24,10 @@ concurrency:
 jobs:
   publish:
     runs-on: ${{ fromJSON(vars.CI_RUNNER) }}
+    # A hung run would hold its runner for six hours.
+    # 15 minutes is over twice its p95 in the 14 days to 2026-12-08
+    # (78s, slowest 79s, n=26), loaded claws included.
+    timeout-minutes: 15
     steps:
       - name: Mark the start, so the reported duration is real
         run: echo "JOB_STARTED_AT=$(date -u +%s)" >> "$GITHUB_ENV"
@@ -197,3 +201,4 @@ jobs:
           job-name: craft:publish
           service-key: ${{ secrets.KEY_SERVICE_CRAFT }}
           started-at: ${{ env.JOB_STARTED_AT }}
+          timeout-minutes: 15
