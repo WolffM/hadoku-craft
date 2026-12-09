@@ -54,7 +54,6 @@
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
     "@wolffm/logger": "1.4.8",
-    "@wolffm/prefs-client": "^1.2.6",
     "hono": "^4.13.23",
     "pica": "^9.0.1",
     "zod": "^4.6.7"

@@ -14,9 +14,6 @@ importers:
       '@wolffm/logger':
         specifier: 1.4.8
         version: 1.4.8
-      '@wolffm/prefs-client':
-        specifier: ^1.2.6
-        version: 1.2.6(react@19.3.1)(zod@4.6.7)
       hono:
         specifier: ^4.13.23
         version: 4.13.23
