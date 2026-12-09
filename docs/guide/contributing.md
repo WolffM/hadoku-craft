@@ -114,8 +114,8 @@ logger.error('Error occurred', error)
 
 ## How it deploys
 
-This repo publishes `@wolffm/hadoku-craft` to GitHub Packages on every push
-to the default branch: a UI library export (`mount`/`unmount`) plus a
+This repo publishes `@wolffm/hadoku-craft` to GitHub Packages once CI passes
+on the default branch, from the commit CI passed: a UI library export (`mount`/`unmount`) plus a
 `./api` subpath exporting the Worker handler factory. The published version
 is set by CI, one patch above the registry's current version — nobody edits
 the version in a commit. A parent site that hosts Craft's two routes picks up
