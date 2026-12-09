@@ -90,3 +90,4 @@ jobs:
           job-name: 'craft:vibecheck'
           service-key: ${{ secrets.KEY_SERVICE_CRAFT }}
           started-at: ${{ env.JOB_STARTED_AT }}
+          timeout-minutes: 45
