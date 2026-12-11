@@ -68,7 +68,7 @@
     "@vitejs/plugin-react": "^5.2.0",
     "@vitest/coverage-v8": "^4.1.12",
     "@wolffm/catalogue": "^1.0.18",
-    "@wolffm/task-ui-components": "4.23.58",
+    "@wolffm/task-ui-components": "4.23.59",
     "@wolffm/themes": "5.14.28",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.9",
