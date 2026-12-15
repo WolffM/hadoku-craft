@@ -87,6 +87,12 @@ export interface ModeModule {
    * a button that was safe to press anyway.
    */
   processDeps: (state: PrintToolState) => readonly unknown[]
+  /**
+   * Optional. When this value changes, the mode is processed without a click
+   * on Process. For a control whose whole point is a new
+   * result (collage's Reroll), where re-enabling Process would be a second step.
+   */
+  autoProcessKey?: (state: PrintToolState) => unknown
   /** Render the sidebar's settings panel for this mode. */
   renderSettings: (args: RenderSettingsArgs) => ReactNode
   /**

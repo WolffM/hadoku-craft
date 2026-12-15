@@ -6,7 +6,7 @@
  * own state. Mode selection, settings and processing are unchanged.
  */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { logger } from '@wolffm/logger/client'
 import { usePrintTool } from '../../hooks/usePrintTool'
 
@@ -117,6 +117,19 @@ export function PrintRoute() {
       setProcessingProgress(null)
     }
   }, [state, setProcessing, setResult, setError, setCollageResult, reportProgress])
+
+  // Run on a change of the mode's autoProcessKey (see ModeModule). Any settings
+  // change clears the result, so there is no "replace what is showing" to wait for.
+  const autoKey = module_.autoProcessKey?.(state)
+  const lastAuto = useRef({ mode: state.mode, key: autoKey })
+  useEffect(() => {
+    const previous = lastAuto.current
+    lastAuto.current = { mode: state.mode, key: autoKey }
+    const changed = previous.mode === state.mode && !Object.is(previous.key, autoKey)
+    if (changed && canProcess && !state.isProcessing) {
+      void handleProcess()
+    }
+  }, [state.mode, autoKey, state.isProcessing, canProcess, handleProcess])
 
   return (
     <>

@@ -16,6 +16,9 @@ export const collageMode: ModeModule = {
 
   processDeps: state => [state.collageImages, state.collageSettings],
 
+  // Reroll draws a new seed and expects a new collage, not a re-enabled button
+  autoProcessKey: state => state.collageSettings.seed,
+
   renderSettings: ({ state, actions }) => (
     <>
       <CollageImagePool
@@ -38,8 +41,7 @@ export const collageMode: ModeModule = {
     const result = await createCollageCanvas(
       {
         images: state.collageImages,
-        settings: state.collageSettings,
-        seed: null
+        settings: state.collageSettings
       },
       progress =>
         reportProgress({

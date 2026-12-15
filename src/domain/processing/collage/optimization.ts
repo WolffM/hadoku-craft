@@ -6,11 +6,18 @@
  */
 
 import type { CollageAlgorithm } from '../../types'
-import type { AlgorithmInput, AlgorithmOutput, ImageDimensions } from './types'
+import type { AlgorithmInput, AlgorithmOutput, ImageDimensions, SpiralOptions } from './types'
 import { getAlgorithm } from './algorithms'
 
 const TARGET_COVERAGE = 0.92
 const COVERAGE_TOLERANCE = 0.05 // +/- 5%
+
+/**
+ * Layouts that choose every image's size themselves. Searching for a scale
+ * changes nothing for them, and would drop images that fall under the minimum
+ * size on the way down.
+ */
+const SELF_SIZING: ReadonlySet<CollageAlgorithm> = new Set<CollageAlgorithm>(['spiral'])
 
 interface OptimizationResult {
   bestScale: number
@@ -30,9 +37,23 @@ export function optimizeScaleFactor(
   minImageSizeInches: number,
   seed: number,
   maxDownscalePercent: number,
-  normalizeImageSizes = false
+  normalizeImageSizes = false,
+  spiral?: SpiralOptions
 ): OptimizationResult {
   const algorithmFn = getAlgorithm(algorithm)
+
+  if (SELF_SIZING.has(algorithm)) {
+    const output = algorithmFn({
+      images,
+      pageWidth,
+      pageHeight,
+      gapInches,
+      minImageSizeInches,
+      seed,
+      spiral
+    })
+    return { bestScale: 1, output, iterations: 1 }
+  }
   const minScale = 1 - maxDownscalePercent / 100 // e.g., 0.1 for 90% downscale
 
   // If normalizing, pre-process images to similar sizes

@@ -343,6 +343,9 @@ export interface CollageLayoutResult {
   seed: number
 }
 
+/** What the Spiral layout does with the middle of the page. */
+export type SpiralCentre = 'tiles' | 'hero' | 'empty'
+
 export interface CollageSettings {
   algorithm: CollageAlgorithm
   paperSize: PaperSizeKey
@@ -354,4 +357,8 @@ export interface CollageSettings {
   cropAnchor: CropAnchor
   minImageSizeInches: number
   normalizeImageSizes: boolean // Scale larger images down more to normalize sizes
+  landscape: boolean // Turn the paper on its side
+  seed: number // Which image goes where; Reroll draws a new one
+  spiralCentre: SpiralCentre
+  spiralCentrePercent: number // 5-50, share of the page for a hero or empty centre
 }

@@ -8,7 +8,6 @@ import { PAPER_SIZES } from '../../constants'
 import { loadImage, resizeCanvasTransparent, createBlankSheet } from '../canvasUtils'
 import type { CollagePoolImage, CollageLayoutResult, CropAnchor } from '../../types'
 import type { CreateCollageParams, CreateCollageResult, PlacedImage } from './types'
-import { generateSeed } from './randomization'
 import { optimizeScaleFactor, imagesToDimensions } from './optimization'
 
 export interface CollageProgress {
@@ -24,8 +23,8 @@ export async function createCollageCanvas(
   params: CreateCollageParams,
   onProgress?: (progress: CollageProgress) => void
 ): Promise<CreateCollageResult> {
-  const { images, settings, seed: inputSeed } = params
-  const seed = inputSeed ?? generateSeed()
+  const { images, settings } = params
+  const { seed } = settings
 
   // Helper to report progress
   const reportProgress = (step: number, total: number, message: string) => {
@@ -34,8 +33,8 @@ export async function createCollageCanvas(
 
   // Get paper dimensions
   const paperSize = PAPER_SIZES[settings.paperSize]
-  const pageWidthInches = paperSize[0]
-  const pageHeightInches = paperSize[1]
+  const pageWidthInches = settings.landscape ? paperSize[1] : paperSize[0]
+  const pageHeightInches = settings.landscape ? paperSize[0] : paperSize[1]
 
   // Convert images to dimensions in inches based on their native resolution
   // Assume 300 DPI as base resolution for uploaded images
@@ -60,7 +59,8 @@ export async function createCollageCanvas(
     settings.minImageSizeInches,
     seed,
     settings.maxDownscalePercent,
-    settings.normalizeImageSizes
+    settings.normalizeImageSizes,
+    { centre: settings.spiralCentre, centreShare: settings.spiralCentrePercent / 100 }
   )
 
   const { output, bestScale } = optimized

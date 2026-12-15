@@ -2,7 +2,11 @@
  * Spiral Algorithm
  *
  * Lays images in strips around the page, top -> right -> bottom -> left, each
- * ring inside the last, and closes the middle with whatever is left.
+ * ring inside the last. What happens in the middle is the caller's choice:
+ *
+ * - `tiles`: the last few images close it, as rows or columns
+ * - `hero`:  one image is held back and takes the whole middle
+ * - `empty`: the rings stop short and the middle is left blank
  *
  * Every strip is JUSTIFIED: its images share one thickness, chosen so that
  * together they span the strip's whole length. A strip is therefore an exact
@@ -11,11 +15,12 @@
  *
  * An image keeps its aspect ratio and is never rotated. Its incoming size is
  * not used, only its shape: the layout picks every size itself, by trying a
- * range of ring thicknesses and keeping the one that covers the most page.
+ * range of ring thicknesses and keeping the one that scores best.
  */
 
+import type { SpiralCentre } from '../../../types'
 import type { AlgorithmInput, AlgorithmOutput, PlacedImage, ImageDimensions } from '../types'
-import { SeededRandom, biasedShuffleByArea } from '../randomization'
+import { SeededRandom } from '../randomization'
 import { filterValidImages, calculateCoverage, createEmptyOutput } from '../utils'
 
 type Edge = 'top' | 'right' | 'bottom' | 'left'
@@ -23,14 +28,14 @@ type Edge = 'top' | 'right' | 'bottom' | 'left'
 const EDGES: readonly Edge[] = ['top', 'right', 'bottom', 'left']
 
 /** Outer-ring thickness candidates, as a fraction of the page's short side. */
-const THICKNESS_STEPS = 48
-const MIN_THICKNESS_FRACTION = 0.08
+const THICKNESS_STEPS = 96
+const MIN_THICKNESS_FRACTION = 0.06
 const MAX_THICKNESS_FRACTION = 0.5
 
-/** How much thinner each strip is than the one before it (1 = all alike). */
-const DECAYS = [1, 0.97, 0.94, 0.9, 0.85] as const
+/** Each strip's thickness as a multiple of the one before it (1 = all alike). */
+const DECAYS = [1.06, 1.03, 1, 0.97, 0.94, 0.9, 0.85] as const
 
-/** The middle is closed as soon as the remaining images fill it this well... */
+/** `tiles`: the middle is closed as soon as the remaining images fill it this well... */
 const GOOD_CENTRE_FIT = 0.97
 
 /**
@@ -39,6 +44,18 @@ const GOOD_CENTRE_FIT = 0.97
  */
 const MAX_CENTRE_SHARE = 0.25
 
+/** What a candidate loses per doubling of its biggest tile over its smallest. */
+const UNEVEN_PENALTY = 0.05
+/** What it loses per page-fraction its middle is off the wanted size. */
+const CENTRE_SIZE_PENALTY = 3
+/** What it loses per page-fraction its middle sits off the page's centre. */
+const OFF_CENTRE_PENALTY = 2
+
+/** What a candidate gains per page-fraction of images, where cover is scored. */
+const COVER_WEIGHT = 5
+
+export const DEFAULT_SPIRAL_CENTRE_SHARE = 0.25
+
 interface Bounds {
   left: number
   top: number
@@ -46,43 +63,61 @@ interface Bounds {
   bottom: number
 }
 
+interface Layout {
+  placements: PlacedImage[]
+  /** How many of the placements are compared for evenness: all but a hero. */
+  evenCount: number
+  /** The middle: the hero's box, or the blank left by `empty`. */
+  centre: Bounds | null
+}
+
 interface Candidate {
   placements: PlacedImage[]
-  coverage: number
+  score: number
   meetsMinSize: boolean
 }
 
 export function spiralAlgorithm(input: AlgorithmInput): AlgorithmOutput {
   const { images, pageWidth, pageHeight, gapInches, minImageSizeInches, seed } = input
+  const centre: SpiralCentre = input.spiral?.centre ?? 'tiles'
+  const centreShare = input.spiral?.centreShare ?? DEFAULT_SPIRAL_CENTRE_SHARE
   const validImages = filterValidImages(images, minImageSizeInches)
 
   if (validImages.length === 0) {
     return createEmptyOutput(images)
   }
 
-  // Larger images first, so they land on the outer rings
-  const queue = biasedShuffleByArea(validImages, new SeededRandom(seed), 0.9)
+  // The seed decides which image goes where, and nothing else does
+  const queue = new SeededRandom(seed).shuffle([...validImages])
   const shortSide = Math.min(pageWidth, pageHeight)
+  const pageArea = pageWidth * pageHeight
 
   let best: Candidate | null = null
 
   for (const decay of DECAYS) {
-    for (let step = 0; step < THICKNESS_STEPS; step++) {
+    for (let step = 0; step < THICKNESS_STEPS * EDGES.length; step++) {
+      // Every thickness is tried starting from each edge in turn
+      const firstEdge = step % EDGES.length
+      const thicknessStep = Math.floor(step / EDGES.length)
       const fraction =
         MIN_THICKNESS_FRACTION +
-        ((MAX_THICKNESS_FRACTION - MIN_THICKNESS_FRACTION) * step) / (THICKNESS_STEPS - 1)
-      const placements = layOut(
+        ((MAX_THICKNESS_FRACTION - MIN_THICKNESS_FRACTION) * thicknessStep) / (THICKNESS_STEPS - 1)
+      const layout = layOut(
         queue,
         pageWidth,
         pageHeight,
         gapInches,
         fraction * shortSide,
-        decay
+        decay,
+        firstEdge,
+        centre
       )
+      if (layout === null) continue
+
       const candidate: Candidate = {
-        placements,
-        coverage: calculateCoverage(placements, pageWidth, pageHeight),
-        meetsMinSize: placements.every(
+        placements: layout.placements,
+        score: score(layout, pageWidth, pageHeight, pageArea, centre, centreShare),
+        meetsMinSize: layout.placements.every(
           p => Math.min(p.rect.width, p.rect.height) >= minImageSizeInches
         )
       }
@@ -92,11 +127,18 @@ export function spiralAlgorithm(input: AlgorithmInput): AlgorithmOutput {
     }
   }
 
-  const placedIds = new Set(best?.placements.map(p => p.imageId))
+  // No thickness leaves a middle (a pool of one or two): plain tiles always work
+  if (best === null) {
+    return centre === 'tiles'
+      ? createEmptyOutput(images)
+      : spiralAlgorithm({ ...input, spiral: { centre: 'tiles', centreShare } })
+  }
+
+  const placedIds = new Set(best.placements.map(p => p.imageId))
 
   return {
-    placements: best?.placements ?? [],
-    coverage: best?.coverage ?? 0,
+    placements: best.placements,
+    coverage: calculateCoverage(best.placements, pageWidth, pageHeight),
     unusedImageIds: images.filter(img => !placedIds.has(img.id)).map(img => img.id)
   }
 }
@@ -104,11 +146,51 @@ export function spiralAlgorithm(input: AlgorithmInput): AlgorithmOutput {
 /** A layout that respects the minimum image size beats one that does not. */
 function isBetter(a: Candidate, b: Candidate): boolean {
   if (a.meetsMinSize !== b.meetsMinSize) return a.meetsMinSize
-  return a.coverage > b.coverage
+  return a.score > b.score
+}
+
+function area(p: PlacedImage): number {
+  return p.rect.width * p.rect.height
 }
 
 /**
- * One full layout for a given outer-ring thickness. Always places every image.
+ * Higher is better. Every mode wants tiles of like size (a hero aside). `tiles` and
+ * `hero` then want the page covered; `hero` and `empty` want the middle at the
+ * asked size and in the centre of the page. `empty` does not score cover: its
+ * rings always tile everything but the hole.
+ */
+function score(
+  layout: Layout,
+  pageWidth: number,
+  pageHeight: number,
+  pageArea: number,
+  centre: SpiralCentre,
+  centreShare: number
+): number {
+  const tiles = layout.placements.slice(0, layout.evenCount).map(area)
+  const uneven = tiles.length > 1 ? Math.log2(Math.max(...tiles) / Math.min(...tiles)) : 0
+  let total = -UNEVEN_PENALTY * uneven
+
+  if (centre !== 'empty') {
+    total += COVER_WEIGHT * calculateCoverage(layout.placements, pageWidth, pageHeight)
+  }
+
+  if (layout.centre !== null) {
+    const { left, top, right, bottom } = layout.centre
+    const share = ((right - left) * (bottom - top)) / pageArea
+    const offCentre =
+      Math.abs((left + right) / 2 - pageWidth / 2) / pageWidth +
+      Math.abs((top + bottom) / 2 - pageHeight / 2) / pageHeight
+    total -= CENTRE_SIZE_PENALTY * Math.abs(share - centreShare)
+    total -= OFF_CENTRE_PENALTY * offCentre
+  }
+
+  return total
+}
+
+/**
+ * One full layout for a given outer-ring thickness, placing every image. Null
+ * when this thickness cannot leave the middle the mode asks for.
  */
 function layOut(
   images: ImageDimensions[],
@@ -116,40 +198,97 @@ function layOut(
   pageHeight: number,
   gap: number,
   outerThickness: number,
-  decay: number
-): PlacedImage[] {
+  decay: number,
+  firstEdge: number,
+  centre: SpiralCentre
+): Layout | null {
   const placements: PlacedImage[] = []
   const bounds: Bounds = { left: 0, top: 0, right: pageWidth, bottom: pageHeight }
+  const hero = centre === 'hero' ? pickHero(images, pageWidth, pageHeight) : null
+  const ringImages = hero === null ? images : images.filter(img => img !== hero)
   let next = 0
   let thickness = outerThickness
 
-  for (let turn = 0; next < images.length; turn++) {
-    const remaining = images.slice(next)
-    const fewEnough = remaining.length <= Math.max(1, images.length * MAX_CENTRE_SHARE)
+  for (let turn = 0; next < ringImages.length; turn++) {
+    const remaining = ringImages.slice(next)
+    const edge = EDGES[(firstEdge + turn) % EDGES.length]
 
-    if (fewEnough) {
-      const centre = fillCentre(remaining, bounds, gap)
-      if (centre.fit >= GOOD_CENTRE_FIT) {
-        placements.push(...centre.placements)
-        break
+    if (centre === 'tiles') {
+      const fewEnough = remaining.length <= Math.max(1, ringImages.length * MAX_CENTRE_SHARE)
+      const closing = fewEnough ? fillCentre(remaining, bounds, gap) : null
+      const count =
+        closing !== null && closing.fit >= GOOD_CENTRE_FIT
+          ? 0
+          : stripCount(remaining, edge, bounds, gap, thickness)
+
+      if (count === 0) {
+        // Well filled, or no strip fits here any more: the rest closes the middle
+        placements.push(...(closing ?? fillCentre(remaining, bounds, gap)).placements)
+        return { placements, evenCount: placements.length, centre: null }
       }
+      placements.push(...placeStrip(remaining.slice(0, count), edge, bounds, gap))
+      next += count
+    } else {
+      // The last strip takes whatever is left, at whatever thickness that needs
+      const count = stripCount(remaining, edge, bounds, gap, thickness) || remaining.length
+      const strip = remaining.slice(0, count)
+      if (stripThickness(strip, edge, bounds, gap) + gap >= edgeDepth(edge, bounds)) return null
+      placements.push(...placeStrip(strip, edge, bounds, gap))
+      next += count
     }
-
-    const edge = EDGES[turn % EDGES.length]
-    const count = stripCount(remaining, edge, bounds, gap, thickness)
-
-    if (count === 0) {
-      // No strip fits here any more: the rest closes the middle as well as it can
-      placements.push(...fillCentre(remaining, bounds, gap).placements)
-      break
-    }
-
-    placements.push(...placeStrip(remaining.slice(0, count), edge, bounds, gap))
-    next += count
     thickness *= decay
   }
 
-  return placements
+  if (centre === 'tiles') return { placements, evenCount: placements.length, centre: null }
+  if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) return null
+
+  const evenCount = placements.length
+  if (hero === null) return { placements, evenCount, centre: { ...bounds } }
+
+  const heroBox = contain(hero, bounds)
+  placements.push(
+    place(
+      hero,
+      heroBox.left,
+      heroBox.top,
+      heroBox.right - heroBox.left,
+      heroBox.bottom - heroBox.top
+    )
+  )
+  return { placements, evenCount, centre: heroBox }
+}
+
+/**
+ * The first image the seed dealt that lies the way the page does, so the hero
+ * can fill a middle of the page's own proportions. Any image when none does.
+ */
+function pickHero(images: ImageDimensions[], pageWidth: number, pageHeight: number) {
+  const pageIsWide = pageWidth >= pageHeight
+  return images.find(img => img.width >= img.height === pageIsWide) ?? images[0]
+}
+
+/** The largest box of the image's shape that fits the bounds, centred in them. */
+function contain(img: ImageDimensions, bounds: Bounds): Bounds {
+  const scale = Math.min(
+    (bounds.right - bounds.left) / img.width,
+    (bounds.bottom - bounds.top) / img.height
+  )
+  const width = img.width * scale
+  const height = img.height * scale
+  const left = (bounds.left + bounds.right - width) / 2
+  const top = (bounds.top + bounds.bottom - height) / 2
+  return { left, top, right: left + width, bottom: top + height }
+}
+
+/** The justified thickness of these images laid as one strip on an edge. */
+function stripThickness(
+  images: ImageDimensions[],
+  edge: Edge,
+  bounds: Bounds,
+  gap: number
+): number {
+  const ratioSum = images.reduce((sum, img) => sum + alongRatio(img, edge), 0)
+  return justifiedThickness(ratioSum, images.length, edgeLength(edge, bounds), gap)
 }
 
 /** Length of an image along a strip, per unit of the strip's thickness. */
@@ -219,8 +358,7 @@ function placeStrip(
   bounds: Bounds,
   gap: number
 ): PlacedImage[] {
-  const ratioSum = images.reduce((sum, img) => sum + alongRatio(img, edge), 0)
-  const thickness = justifiedThickness(ratioSum, images.length, edgeLength(edge, bounds), gap)
+  const thickness = stripThickness(images, edge, bounds, gap)
   const placements: PlacedImage[] = []
 
   // top runs left to right, right runs top to bottom, bottom runs right to

@@ -7,14 +7,17 @@ import type {
   CollageSettings as CollageSettingsType,
   CollageAlgorithm,
   CropAnchor,
-  PaperSizeKey
+  PaperSizeKey,
+  SpiralCentre
 } from '../../domain/types'
 import {
   COLLAGE_ALGORITHMS,
   COLLAGE_ALGORITHM_DESCRIPTIONS,
   CROP_ANCHOR_LABELS,
-  PAPER_SIZES
+  PAPER_SIZES,
+  SPIRAL_CENTRES
 } from '../../domain/constants'
+import { generateSeed } from '../../domain/processing/collage'
 import { SettingsPanel } from '../shared/SettingsPanel'
 
 interface CollageSettingsProps {
@@ -25,6 +28,8 @@ interface CollageSettingsProps {
 export function CollageSettings({ settings, onChange }: CollageSettingsProps) {
   const algorithms = Object.entries(COLLAGE_ALGORITHMS) as [CollageAlgorithm, string][]
   const paperSizes = Object.keys(PAPER_SIZES) as PaperSizeKey[]
+  const spiralCentres = Object.entries(SPIRAL_CENTRES) as [SpiralCentre, string][]
+  const isSpiral = settings.algorithm === 'spiral'
 
   return (
     <SettingsPanel className="craft-collage-settings">
@@ -45,6 +50,58 @@ export function CollageSettings({ settings, onChange }: CollageSettingsProps) {
         <p className="craft-settings__hint">{COLLAGE_ALGORITHM_DESCRIPTIONS[settings.algorithm]}</p>
       </div>
 
+      {/* Spiral: what goes in the middle */}
+      {isSpiral && (
+        <div className="craft-settings__group craft-settings__group--nested">
+          <label className="craft-settings__label">Centre</label>
+          <select
+            className="craft-settings__select"
+            value={settings.spiralCentre}
+            onChange={e => onChange({ spiralCentre: e.target.value as SpiralCentre })}
+          >
+            {spiralCentres.map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+          {settings.spiralCentre !== 'tiles' && (
+            <>
+              <label className="craft-settings__label">
+                Centre Size: {settings.spiralCentrePercent}% of the page
+              </label>
+              <input
+                type="range"
+                className="craft-settings__slider"
+                min={5}
+                max={50}
+                step={5}
+                value={settings.spiralCentrePercent}
+                onChange={e => onChange({ spiralCentrePercent: parseInt(e.target.value, 10) })}
+              />
+              <div className="craft-settings__slider-labels">
+                <span>5%</span>
+                <span>50%</span>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Reroll */}
+      <div className="craft-settings__group">
+        <button
+          type="button"
+          className="craft-actions__button craft-actions__button--secondary"
+          onClick={() => onChange({ seed: generateSeed() })}
+        >
+          Reroll
+        </button>
+        <p className="craft-settings__hint">
+          Shuffle which image goes where and build the collage again
+        </p>
+      </div>
+
       {/* Paper Size */}
       <div className="craft-settings__group">
         <label className="craft-settings__label">Paper Size</label>
@@ -59,6 +116,31 @@ export function CollageSettings({ settings, onChange }: CollageSettingsProps) {
             </option>
           ))}
         </select>
+      </div>
+
+      {/* Orientation */}
+      <div className="craft-settings__group">
+        <label className="craft-settings__label">Orientation</label>
+        <div className="craft-settings__radio-group">
+          <label className="craft-settings__radio">
+            <input
+              type="radio"
+              name="collageOrientation"
+              checked={!settings.landscape}
+              onChange={() => onChange({ landscape: false })}
+            />
+            Portrait
+          </label>
+          <label className="craft-settings__radio">
+            <input
+              type="radio"
+              name="collageOrientation"
+              checked={settings.landscape}
+              onChange={() => onChange({ landscape: true })}
+            />
+            Landscape
+          </label>
+        </div>
       </div>
 
       {/* DPI */}

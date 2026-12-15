@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { spiralAlgorithm } from './spiral'
-import { imagesToDimensions } from '../optimization'
+import { imagesToDimensions, optimizeScaleFactor } from '../optimization'
+import type { SpiralCentre } from '../../../types'
 import type { AlgorithmInput, PlacedImage } from '../types'
 
 const EPSILON = 1e-6
@@ -25,15 +26,27 @@ function pool(count: number) {
   )
 }
 
-function input(count: number, pageWidth: number, pageHeight: number, seed = 1): AlgorithmInput {
+function input(
+  count: number,
+  pageWidth: number,
+  pageHeight: number,
+  seed = 1,
+  centre: SpiralCentre = 'tiles',
+  gapInches = 0
+): AlgorithmInput {
   return {
     images: pool(count),
     pageWidth,
     pageHeight,
-    gapInches: 0.0625,
+    gapInches,
     minImageSizeInches: 1,
-    seed
+    seed,
+    spiral: { centre, centreShare: 0.25 }
   }
+}
+
+function covers(p: PlacedImage, x: number, y: number): boolean {
+  return p.rect.x < x && x < p.rect.x + p.rect.width && p.rect.y < y && y < p.rect.y + p.rect.height
 }
 
 function overlapArea(a: PlacedImage, b: PlacedImage): number {
@@ -50,11 +63,15 @@ const PAGES = [
   { name: 'Letter', width: 8.5, height: 11 }
 ]
 const COUNTS = [1, 2, 5, 12, 36, 60]
+const CENTRES: SpiralCentre[] = ['tiles', 'hero', 'empty']
 
-describe('spiralAlgorithm', () => {
+describe.each(CENTRES)('spiralAlgorithm, %s centre', centre => {
   for (const page of PAGES) {
     for (const count of COUNTS) {
-      const run = () => spiralAlgorithm(input(count, page.width, page.height))
+      const run = () =>
+        spiralAlgorithm(
+          input(count, page.width, page.height, 1, centre, count % 2 === 0 ? 0 : 0.0625)
+        )
 
       it(`places every image, once, on ${page.name} with ${count}`, () => {
         const { placements, unusedImageIds } = run()
@@ -90,7 +107,9 @@ describe('spiralAlgorithm', () => {
       })
     }
   }
+})
 
+describe('spiralAlgorithm', () => {
   it('reports the area it really covers', () => {
     const { placements, coverage } = spiralAlgorithm(input(36, 19, 13))
     const area = placements.reduce((sum, p) => sum + p.rect.width * p.rect.height, 0)
@@ -98,11 +117,85 @@ describe('spiralAlgorithm', () => {
     expect(coverage).toBeLessThanOrEqual(1)
   })
 
-  it('covers at least 90% of a 13x19 sheet with a 36-photo pool, either way up', () => {
+  it('covers at least 95% of a 13x19 sheet with a 36-photo pool, either way up', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
-      expect(spiralAlgorithm(input(36, 19, 13, seed)).coverage).toBeGreaterThan(0.9)
-      expect(spiralAlgorithm(input(36, 13, 19, seed)).coverage).toBeGreaterThan(0.9)
+      expect(spiralAlgorithm(input(36, 19, 13, seed)).coverage).toBeGreaterThan(0.95)
+      expect(spiralAlgorithm(input(36, 13, 19, seed)).coverage).toBeGreaterThan(0.95)
     }
+  })
+
+  // Unscored, the middle used to close with one tile 50 to 100 times the smallest
+  it('keeps even tiles even: the biggest is under eight times the smallest', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const areas = spiralAlgorithm(input(36, 19, 13, seed)).placements.map(
+        p => p.rect.width * p.rect.height
+      )
+      expect(Math.max(...areas) / Math.min(...areas)).toBeLessThan(8)
+    }
+  })
+
+  it('gives a hero centre one photo far bigger than the rest, over the page centre', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const { placements } = spiralAlgorithm(input(36, 19, 13, seed, 'hero'))
+      const bySize = [...placements].sort(
+        (a, b) => b.rect.width * b.rect.height - a.rect.width * a.rect.height
+      )
+      const [hero, next] = bySize
+      expect(hero.rect.width * hero.rect.height).toBeGreaterThan(0.12 * 19 * 13)
+      expect(hero.rect.width * hero.rect.height).toBeGreaterThan(
+        3 * next.rect.width * next.rect.height
+      )
+      expect(covers(hero, 9.5, 6.5)).toBe(true)
+    }
+  })
+
+  it('leaves an empty centre blank: no photo over the page centre, all still placed', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const { placements, coverage, unusedImageIds } = spiralAlgorithm(
+        input(36, 19, 13, seed, 'empty')
+      )
+      expect(unusedImageIds).toEqual([])
+      expect(placements.some(p => covers(p, 9.5, 6.5))).toBe(false)
+      // A quarter of the page was asked for; the rings tile the rest exactly
+      expect(coverage).toBeGreaterThan(0.65)
+      expect(coverage).toBeLessThan(0.85)
+    }
+  })
+
+  it('sizes the empty centre by the share asked for', () => {
+    const blank = (centreShare: number) =>
+      1 -
+      spiralAlgorithm({
+        ...input(36, 19, 13, 1, 'empty'),
+        spiral: { centre: 'empty', centreShare }
+      }).coverage
+    expect(blank(0.1)).toBeLessThan(blank(0.25))
+    expect(blank(0.25)).toBeLessThan(blank(0.4))
+  })
+
+  it('leaves no white between images when the gap is zero', () => {
+    // Empty centre: everything but the hole is covered, so strips must touch
+    const { placements } = spiralAlgorithm(input(36, 19, 13, 1, 'empty'))
+    const touchesTop = placements.filter(p => p.rect.y < EPSILON)
+    const width = touchesTop.reduce((sum, p) => sum + p.rect.width, 0)
+    expect(width).toBeCloseTo(19, 6)
+  })
+
+  it('is not shrunk or thinned by the scale search', () => {
+    const { output, bestScale } = optimizeScaleFactor(
+      pool(36),
+      19,
+      13,
+      'spiral',
+      0,
+      1,
+      1,
+      50,
+      true,
+      { centre: 'empty', centreShare: 0.25 }
+    )
+    expect(bestScale).toBe(1)
+    expect(output.placements).toHaveLength(36)
   })
 
   it('rings the page: all four edges are lined before the middle is closed', () => {
@@ -129,12 +222,16 @@ describe('spiralAlgorithm', () => {
     expect(inner.length).toBeGreaterThan(0)
   })
 
-  it('gives the same layout for the same seed and a different one for another', () => {
+  it('gives the same layout for the same seed and reshuffles every image for another', () => {
     const a = spiralAlgorithm(input(36, 19, 13, 7))
     const b = spiralAlgorithm(input(36, 19, 13, 7))
     const c = spiralAlgorithm(input(36, 19, 13, 8))
     expect(a).toEqual(b)
     expect(a.placements.map(p => p.imageId)).not.toEqual(c.placements.map(p => p.imageId))
+    // Not a nudge: the first strip, where the biggest images used to stay, changes too
+    expect(a.placements.slice(0, 4).map(p => p.imageId)).not.toEqual(
+      c.placements.slice(0, 4).map(p => p.imageId)
+    )
   })
 
   it('returns everything unused when no image is big enough', () => {

@@ -8,7 +8,8 @@ import type {
   CollageRect,
   PlacedImage,
   CollageSettings,
-  CollageLayoutResult
+  CollageLayoutResult,
+  SpiralCentre
 } from '../../types'
 
 /**
@@ -32,6 +33,14 @@ export interface AlgorithmInput {
   gapInches: number
   minImageSizeInches: number
   seed: number
+  /** Read by the spiral layout only. */
+  spiral?: SpiralOptions
+}
+
+export interface SpiralOptions {
+  centre: SpiralCentre
+  /** 0-1: share of the page a hero or empty centre should take. */
+  centreShare: number
 }
 
 /**
@@ -54,7 +63,6 @@ export type CollageAlgorithmFn = (input: AlgorithmInput) => AlgorithmOutput
 export interface CreateCollageParams {
   images: CollagePoolImage[]
   settings: CollageSettings
-  seed: number | null // null = generate new random seed
 }
 
 /**

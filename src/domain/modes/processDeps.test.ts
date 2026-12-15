@@ -130,3 +130,30 @@ describe('simple/duplex processDeps react to layout settings', () => {
     expect(same(before, after)).toBe(false)
   })
 })
+
+describe('collage processDeps and Reroll', () => {
+  const base = getMode('collage').processDeps(initialState)
+
+  it('changes when a collage setting changes', () => {
+    for (const payload of [
+      { seed: 99 },
+      { landscape: true },
+      { spiralCentre: 'empty' as const },
+      { spiralCentrePercent: 10 },
+      { gapInches: 0.125 }
+    ]) {
+      const after = depsAfter('collage', [{ type: 'SET_COLLAGE_SETTINGS', payload }])
+      expect(same(base, after), JSON.stringify(payload)).toBe(false)
+    }
+  })
+
+  it('re-runs by itself on a new seed and on nothing else', () => {
+    const key = (actions: PrintToolAction[]) =>
+      getMode('collage').autoProcessKey?.(
+        actions.reduce<PrintToolState>((s, a) => reducer(s, a), initialState)
+      )
+    const before = key([])
+    expect(key([{ type: 'SET_COLLAGE_SETTINGS', payload: { seed: 99 } }])).not.toBe(before)
+    expect(key([{ type: 'SET_COLLAGE_SETTINGS', payload: { landscape: true } }])).toBe(before)
+  })
+})

@@ -349,14 +349,24 @@ export const DEFAULT_COLLAGE_SETTINGS = {
   algorithm: 'guillotine' as const,
   paperSize: '11x17' as const,
   dpi: 300,
-  gapInches: 0.0625,
+  gapInches: 0,
   maxDownscalePercent: 50, // Was 80 - prevents images from getting too small
   allowCropping: false,
   maxCropPercent: 15,
   cropAnchor: 'center' as const,
   minImageSizeInches: 1.0, // Was 0.75 - ensures images remain visible
-  normalizeImageSizes: true
+  normalizeImageSizes: true,
+  landscape: false,
+  seed: 1,
+  spiralCentre: 'tiles' as const,
+  spiralCentrePercent: 25
 }
+
+export const SPIRAL_CENTRES = {
+  tiles: 'Even tiles',
+  hero: 'One big photo',
+  empty: 'Empty'
+} as const
 
 // ============================================================================
 // TCG Proxy Constants

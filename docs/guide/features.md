@@ -21,12 +21,16 @@ of them, into a page-sized sheet ready to send to a printer:
   solving for a scale that fits everything. Four layout algorithms: Row
   Packing (good for similar-sized images), Masonry (Pinterest-style columns,
   good for portrait-heavy sets), Guillotine (space-efficient, best for mixed
-  sizes) and Spiral (rings of images from the edges inward, closing in the
-  middle). Spiral justifies every strip to its edge, so it uses every image in
-  the pool, overlaps none and keeps each one's shape; it chooses the sizes
-  itself, so max downscale and size normalization do not change its result. A
-  seeded random number generator drives the packing, so reprocessing without
-  changing the seed reproduces the same arrangement.
+  sizes) and Spiral (rings of images from the edges inward). Spiral justifies
+  every strip to its edge, so it uses every image in the pool, overlaps none
+  and keeps each one's shape; it chooses the sizes itself, so max downscale and
+  size normalization do not change its result. Its **Centre** setting decides
+  the middle of the page: _Even tiles_ closes it with photos the size of the
+  rest, _One big photo_ gives it to a single hero, and _Empty_ leaves it blank
+  for something you add later. A slider sets how much of the page the hero or
+  the blank takes.
+  **Reroll** shuffles which image goes where and builds the collage again;
+  until you press it the arrangement stays put, whatever else you change.
 - **Calibration Sheet** renders a grid of colour/density variations of one
   image, so you can pick the variation that prints closest to what you see
   on screen.
@@ -34,7 +38,8 @@ of them, into a page-sized sheet ready to send to a printer:
 **How to use it.** Pick a mode from the mode selector, add a source image (and
 a back image for Duplex, or a pool for Collage), then set paper size, tile
 size and DPI in the sidebar. **Process** builds the sheet; **Export** saves it
-as PNG or TIFF. Collage additionally offers gap size, max downscale, a floor
+as PNG or TIFF. Collage additionally offers portrait or landscape paper, gap
+size (none by default, so images touch), max downscale, a floor
 on placed image size, image-size normalization and whether cropping is
 allowed.
 
