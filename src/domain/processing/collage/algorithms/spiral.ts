@@ -1,705 +1,397 @@
 /**
  * Spiral Algorithm
  *
- * Places images in a true spiral pattern from the outside edges inward:
- * 1. Fill top edge completely (left to right)
- * 2. Fill right edge completely (top to bottom)
- * 3. Fill bottom edge completely (right to left)
- * 4. Fill left edge completely (bottom to top)
- * 5. Scale up images on each edge to fill remaining space
- * 6. Shrink bounds inward and repeat
- * 7. Post-process: tuck images into gaps from adjacent edges
+ * Lays images in strips around the page, top -> right -> bottom -> left, each
+ * ring inside the last, and closes the middle with whatever is left.
  *
- * NO ROTATION - images maintain their original orientation
+ * Every strip is JUSTIFIED: its images share one thickness, chosen so that
+ * together they span the strip's whole length. A strip is therefore an exact
+ * rectangle, which is what keeps the next strip from overlapping it and leaves
+ * no ragged white between rings.
+ *
+ * An image keeps its aspect ratio and is never rotated. Its incoming size is
+ * not used, only its shape: the layout picks every size itself, by trying a
+ * range of ring thicknesses and keeping the one that covers the most page.
  */
 
 import type { AlgorithmInput, AlgorithmOutput, PlacedImage, ImageDimensions } from '../types'
 import { SeededRandom, biasedShuffleByArea } from '../randomization'
-import {
-  findMinY,
-  findMaxY,
-  findMinX,
-  findMaxX,
-  findSpaceRight,
-  findSpaceLeft,
-  findSpaceBelow,
-  findSpaceAbove,
-  filterValidImages,
-  calculateCoverage,
-  createEmptyOutput
-} from '../utils'
+import { filterValidImages, calculateCoverage, createEmptyOutput } from '../utils'
 
 type Edge = 'top' | 'right' | 'bottom' | 'left'
 
+const EDGES: readonly Edge[] = ['top', 'right', 'bottom', 'left']
+
+/** Outer-ring thickness candidates, as a fraction of the page's short side. */
+const THICKNESS_STEPS = 48
+const MIN_THICKNESS_FRACTION = 0.08
+const MAX_THICKNESS_FRACTION = 0.5
+
+/** How much thinner each strip is than the one before it (1 = all alike). */
+const DECAYS = [1, 0.97, 0.94, 0.9, 0.85] as const
+
+/** The middle is closed as soon as the remaining images fill it this well... */
+const GOOD_CENTRE_FIT = 0.97
+
 /**
- * Post-process placements to tuck images into available gaps.
- *
- * For each image, try to move it toward the nearest page edge
- * (based on which edge it was placed on) as long as it doesn't
- * collide with other images.
- *
- * - Top edge images: try to move up (decrease y)
- * - Right edge images: try to move right (increase x)
- * - Bottom edge images: try to move down (increase y)
- * - Left edge images: try to move left (decrease x)
+ * ...but only once the rings have taken most of the pool. Without this the best
+ * cover is often no ring at all, just rows, and the result is not a spiral.
  */
-function tuckPlacements(
-  placements: PlacedImage[],
-  gap: number,
-  pageWidth: number,
-  pageHeight: number
-): PlacedImage[] {
-  // Create a copy we can modify
-  const result = placements.map(p => ({
-    ...p,
-    rect: { ...p.rect }
-  }))
+const MAX_CENTRE_SHARE = 0.25
 
-  // Process each placement and try to tuck it
-  for (let i = 0; i < result.length; i++) {
-    const placement = result[i]
-    const rect = placement.rect
-
-    // Determine which edge this image is closest to
-    const distToTop = rect.y
-    const distToRight = pageWidth - (rect.x + rect.width)
-    const distToBottom = pageHeight - (rect.y + rect.height)
-    const distToLeft = rect.x
-
-    const minDist = Math.min(distToTop, distToRight, distToBottom, distToLeft)
-
-    // Try to tuck toward the closest edge
-    if (minDist === distToTop && distToTop > gap) {
-      // Try to move up
-      const newY = findMinY(rect, result, i, gap)
-      if (newY < rect.y) {
-        rect.y = newY
-      }
-    } else if (minDist === distToRight && distToRight > gap) {
-      // Try to move right
-      const newX = findMaxX(rect, result, i, gap, pageWidth)
-      if (newX > rect.x) {
-        rect.x = newX
-      }
-    } else if (minDist === distToBottom && distToBottom > gap) {
-      // Try to move down
-      const newY = findMaxY(rect, result, i, gap, pageHeight)
-      if (newY > rect.y) {
-        rect.y = newY
-      }
-    } else if (minDist === distToLeft && distToLeft > gap) {
-      // Try to move left
-      const newX = findMinX(rect, result, i, gap)
-      if (newX < rect.x) {
-        rect.x = newX
-      }
-    }
-  }
-
-  return result
+interface Bounds {
+  left: number
+  top: number
+  right: number
+  bottom: number
 }
 
-/**
- * Shift images outward, away from the center of the page.
- * This consolidates white space toward the center of the collage.
- *
- * For each image:
- * - If closer to top edge: try to move up
- * - If closer to right edge: try to move right
- * - If closer to bottom edge: try to move down
- * - If closer to left edge: try to move left
- */
-function shiftOutward(
-  placements: PlacedImage[],
-  gap: number,
-  pageWidth: number,
-  pageHeight: number
-): PlacedImage[] {
-  const result = placements.map(p => ({
-    ...p,
-    rect: { ...p.rect }
-  }))
-
-  const centerX = pageWidth / 2
-  const centerY = pageHeight / 2
-
-  // Process each placement and try to shift it outward
-  for (let i = 0; i < result.length; i++) {
-    const placement = result[i]
-    const rect = placement.rect
-
-    // Calculate image center
-    const imgCenterX = rect.x + rect.width / 2
-    const imgCenterY = rect.y + rect.height / 2
-
-    // Determine primary direction to shift (away from center)
-    const dx = imgCenterX - centerX
-    const dy = imgCenterY - centerY
-
-    // Shift in the dominant direction away from center
-    if (Math.abs(dx) > Math.abs(dy)) {
-      // Horizontal shift is dominant
-      if (dx > 0) {
-        // Image is right of center, try to move right
-        const newX = findMaxX(rect, result, i, gap, pageWidth)
-        if (newX > rect.x) {
-          rect.x = newX
-        }
-      } else {
-        // Image is left of center, try to move left
-        const newX = findMinX(rect, result, i, gap)
-        if (newX < rect.x) {
-          rect.x = newX
-        }
-      }
-    } else {
-      // Vertical shift is dominant
-      if (dy > 0) {
-        // Image is below center, try to move down
-        const newY = findMaxY(rect, result, i, gap, pageHeight)
-        if (newY > rect.y) {
-          rect.y = newY
-        }
-      } else {
-        // Image is above center, try to move up
-        const newY = findMinY(rect, result, i, gap)
-        if (newY < rect.y) {
-          rect.y = newY
-        }
-      }
-    }
-  }
-
-  return result
-}
-
-/**
- * Expand images toward the center to fill gaps.
- * This grows images inward (toward center) to use available space.
- *
- * Important: scaleFactor can never exceed 1.0 (original size).
- * Images start smaller and are "expanded" back toward their original size.
- *
- * For each image, we check how much we can expand toward the center
- * without colliding with other images, then apply uniform scaling.
- */
-function expandToFillCenter(
-  placements: PlacedImage[],
-  gap: number,
-  pageWidth: number,
-  pageHeight: number
-): PlacedImage[] {
-  const result = placements.map(p => ({
-    ...p,
-    rect: { ...p.rect }
-  }))
-
-  const centerX = pageWidth / 2
-  const centerY = pageHeight / 2
-
-  // Process each placement and try to expand it toward center
-  for (let i = 0; i < result.length; i++) {
-    const placement = result[i]
-    const rect = placement.rect
-
-    // Skip if already at max scale (1.0)
-    if (placement.scaleFactor >= 1.0) continue
-
-    // Calculate image center
-    const imgCenterX = rect.x + rect.width / 2
-    const imgCenterY = rect.y + rect.height / 2
-
-    // Determine direction toward center
-    const dx = centerX - imgCenterX
-    const dy = centerY - imgCenterY
-
-    // Calculate max possible scale increase (up to 1.0)
-    const maxScaleIncrease = 1.0 / placement.scaleFactor
-
-    // Try to find how much we can expand
-    let possibleScale = maxScaleIncrease
-
-    // Calculate the expansion direction (toward center)
-    const expandRight = dx > 0
-    const expandDown = dy > 0
-
-    // Check how much room we have to expand in the dominant direction
-    if (Math.abs(dx) > Math.abs(dy)) {
-      // Horizontal expansion is dominant
-      if (expandRight) {
-        // Find space to the right
-        const spaceRight = findSpaceRight(rect, result, i, gap, pageWidth)
-        if (spaceRight > 0) {
-          const scaleForSpace = (rect.width + spaceRight) / rect.width
-          possibleScale = Math.min(possibleScale, scaleForSpace)
-        } else {
-          possibleScale = 1.0
-        }
-      } else {
-        // Find space to the left
-        const spaceLeft = findSpaceLeft(rect, result, i, gap)
-        if (spaceLeft > 0) {
-          const scaleForSpace = (rect.width + spaceLeft) / rect.width
-          possibleScale = Math.min(possibleScale, scaleForSpace)
-        } else {
-          possibleScale = 1.0
-        }
-      }
-    } else {
-      // Vertical expansion is dominant
-      if (expandDown) {
-        // Find space below
-        const spaceBelow = findSpaceBelow(rect, result, i, gap, pageHeight)
-        if (spaceBelow > 0) {
-          const scaleForSpace = (rect.height + spaceBelow) / rect.height
-          possibleScale = Math.min(possibleScale, scaleForSpace)
-        } else {
-          possibleScale = 1.0
-        }
-      } else {
-        // Find space above
-        const spaceAbove = findSpaceAbove(rect, result, i, gap)
-        if (spaceAbove > 0) {
-          const scaleForSpace = (rect.height + spaceAbove) / rect.height
-          possibleScale = Math.min(possibleScale, scaleForSpace)
-        } else {
-          possibleScale = 1.0
-        }
-      }
-    }
-
-    // Only expand if we have room and haven't hit max scale
-    if (possibleScale > 1.0) {
-      const newScale = Math.min(placement.scaleFactor * possibleScale, 1.0)
-      const actualScaleChange = newScale / placement.scaleFactor
-
-      if (actualScaleChange > 1.001) {
-        // Only apply if meaningful change
-        const newWidth = rect.width * actualScaleChange
-        const newHeight = rect.height * actualScaleChange
-
-        // Expand toward center (anchor on the edge away from center)
-        if (Math.abs(dx) > Math.abs(dy)) {
-          if (expandRight) {
-            // Anchor left edge, expand right
-            rect.width = newWidth
-            rect.height = newHeight
-            // Adjust Y to keep vertically centered at same position
-            rect.y = rect.y - (newHeight - placement.rect.height) / 2
-          } else {
-            // Anchor right edge, expand left
-            rect.x = rect.x - (newWidth - rect.width)
-            rect.width = newWidth
-            rect.height = newHeight
-            rect.y = rect.y - (newHeight - placement.rect.height) / 2
-          }
-        } else {
-          if (expandDown) {
-            // Anchor top edge, expand down
-            rect.width = newWidth
-            rect.height = newHeight
-            rect.x = rect.x - (newWidth - placement.rect.width) / 2
-          } else {
-            // Anchor bottom edge, expand up
-            rect.y = rect.y - (newHeight - rect.height)
-            rect.width = newWidth
-            rect.height = newHeight
-            rect.x = rect.x - (newWidth - placement.rect.width) / 2
-          }
-        }
-
-        placement.scaleFactor = newScale
-
-        // Clamp to page bounds
-        rect.x = Math.max(0, Math.min(rect.x, pageWidth - rect.width))
-        rect.y = Math.max(0, Math.min(rect.y, pageHeight - rect.height))
-      }
-    }
-  }
-
-  return result
+interface Candidate {
+  placements: PlacedImage[]
+  coverage: number
+  meetsMinSize: boolean
 }
 
 export function spiralAlgorithm(input: AlgorithmInput): AlgorithmOutput {
   const { images, pageWidth, pageHeight, gapInches, minImageSizeInches, seed } = input
-  const rng = new SeededRandom(seed)
-
-  // Filter out images that are too small
   const validImages = filterValidImages(images, minImageSizeInches)
 
   if (validImages.length === 0) {
     return createEmptyOutput(images)
   }
 
-  // Sort by area descending with strong bias (larger images on outer edges)
-  const sortedImages = biasedShuffleByArea(validImages, rng, 0.9)
+  // Larger images first, so they land on the outer rings
+  const queue = biasedShuffleByArea(validImages, new SeededRandom(seed), 0.9)
+  const shortSide = Math.min(pageWidth, pageHeight)
 
-  const placements: PlacedImage[] = []
-  const unusedImageIds: string[] = []
+  let best: Candidate | null = null
 
-  // Working bounds that shrink as we spiral inward
-  let bounds = {
-    left: 0,
-    top: 0,
-    right: pageWidth,
-    bottom: pageHeight
-  }
-
-  let imageQueue = [...sortedImages]
-  const gap = gapInches
-
-  // Keep spiraling until we run out of images or space
-  while (imageQueue.length > 0) {
-    const startCount = imageQueue.length
-
-    // Fill top edge (left to right)
-    const topResult = fillEdge('top', imageQueue, bounds, gap, minImageSizeInches)
-    if (topResult.placed.length > 0) {
-      // Scale up images to fill the edge, then add to placements
-      const scaledTop = scaleEdgeToFit('top', topResult.placed, bounds, gap)
-      placements.push(...scaledTop.placements)
-      bounds.top += scaledTop.newThickness + gap
-    }
-    imageQueue = topResult.remaining
-
-    if (imageQueue.length === 0 || bounds.top >= bounds.bottom) break
-
-    // Fill right edge (top to bottom)
-    const rightResult = fillEdge('right', imageQueue, bounds, gap, minImageSizeInches)
-    if (rightResult.placed.length > 0) {
-      const scaledRight = scaleEdgeToFit('right', rightResult.placed, bounds, gap)
-      placements.push(...scaledRight.placements)
-      bounds.right -= scaledRight.newThickness + gap
-    }
-    imageQueue = rightResult.remaining
-
-    if (imageQueue.length === 0 || bounds.left >= bounds.right) break
-
-    // Fill bottom edge (right to left)
-    const bottomResult = fillEdge('bottom', imageQueue, bounds, gap, minImageSizeInches)
-    if (bottomResult.placed.length > 0) {
-      const scaledBottom = scaleEdgeToFit('bottom', bottomResult.placed, bounds, gap)
-      placements.push(...scaledBottom.placements)
-      bounds.bottom -= scaledBottom.newThickness + gap
-    }
-    imageQueue = bottomResult.remaining
-
-    if (imageQueue.length === 0 || bounds.top >= bounds.bottom) break
-
-    // Fill left edge (bottom to top)
-    const leftResult = fillEdge('left', imageQueue, bounds, gap, minImageSizeInches)
-    if (leftResult.placed.length > 0) {
-      const scaledLeft = scaleEdgeToFit('left', leftResult.placed, bounds, gap)
-      placements.push(...scaledLeft.placements)
-      bounds.left += scaledLeft.newThickness + gap
-    }
-    imageQueue = leftResult.remaining
-
-    // Check if we made any progress this round
-    if (imageQueue.length === startCount) {
-      // No images were placed, remaining images don't fit
-      break
-    }
-
-    // Check if bounds have collapsed
-    const availableWidth = bounds.right - bounds.left
-    const availableHeight = bounds.bottom - bounds.top
-    if (availableWidth < minImageSizeInches || availableHeight < minImageSizeInches) {
-      break
+  for (const decay of DECAYS) {
+    for (let step = 0; step < THICKNESS_STEPS; step++) {
+      const fraction =
+        MIN_THICKNESS_FRACTION +
+        ((MAX_THICKNESS_FRACTION - MIN_THICKNESS_FRACTION) * step) / (THICKNESS_STEPS - 1)
+      const placements = layOut(
+        queue,
+        pageWidth,
+        pageHeight,
+        gapInches,
+        fraction * shortSide,
+        decay
+      )
+      const candidate: Candidate = {
+        placements,
+        coverage: calculateCoverage(placements, pageWidth, pageHeight),
+        meetsMinSize: placements.every(
+          p => Math.min(p.rect.width, p.rect.height) >= minImageSizeInches
+        )
+      }
+      if (best === null || isBetter(candidate, best)) {
+        best = candidate
+      }
     }
   }
 
-  // Add remaining images as unused
-  for (const img of imageQueue) {
-    unusedImageIds.push(img.id)
-  }
-
-  // Post-process step 1: tuck images into available gaps
-  const tuckedPlacements = tuckPlacements(placements, gap, pageWidth, pageHeight)
-
-  // Post-process step 2: shift images outward to consolidate white space in center
-  const shiftedPlacements = shiftOutward(tuckedPlacements, gap, pageWidth, pageHeight)
-
-  // Post-process step 3: expand images toward center to fill gaps (up to 1.0 scale)
-  const expandedPlacements = expandToFillCenter(shiftedPlacements, gap, pageWidth, pageHeight)
+  const placedIds = new Set(best?.placements.map(p => p.imageId))
 
   return {
-    placements: expandedPlacements,
-    coverage: calculateCoverage(expandedPlacements, pageWidth, pageHeight),
-    unusedImageIds
+    placements: best?.placements ?? [],
+    coverage: best?.coverage ?? 0,
+    unusedImageIds: images.filter(img => !placedIds.has(img.id)).map(img => img.id)
   }
 }
 
-interface FillResult {
-  placed: PlacedImage[]
-  remaining: ImageDimensions[]
-  maxThickness: number
-}
-
-function fillEdge(
-  edge: Edge,
-  images: ImageDimensions[],
-  bounds: { left: number; top: number; right: number; bottom: number },
-  gap: number,
-  minSize: number
-): FillResult {
-  const placed: PlacedImage[] = []
-  const remaining: ImageDimensions[] = []
-  let maxThickness = 0
-
-  // Determine the available length along this edge
-  let cursor: number
-  let availableThickness: number
-
-  switch (edge) {
-    case 'top':
-      cursor = bounds.left
-      availableThickness = bounds.bottom - bounds.top
-      break
-    case 'right':
-      cursor = bounds.top
-      availableThickness = bounds.right - bounds.left
-      break
-    case 'bottom':
-      cursor = bounds.right
-      availableThickness = bounds.bottom - bounds.top
-      break
-    case 'left':
-      cursor = bounds.bottom
-      availableThickness = bounds.bottom - bounds.top
-      break
-  }
-
-  for (const img of images) {
-    // Get dimensions based on edge orientation
-    const lengthDim = edge === 'top' || edge === 'bottom' ? img.width : img.height
-    const thicknessDim = edge === 'top' || edge === 'bottom' ? img.height : img.width
-
-    // Check if image fits in thickness
-    if (thicknessDim > availableThickness || lengthDim < minSize) {
-      remaining.push(img)
-      continue
-    }
-
-    // Check if there's room along the edge
-    let fits = false
-    let x = 0
-    let y = 0
-
-    switch (edge) {
-      case 'top':
-        if (cursor + lengthDim <= bounds.right) {
-          x = cursor
-          y = bounds.top
-          cursor += lengthDim + gap
-          fits = true
-        }
-        break
-      case 'right':
-        if (cursor + lengthDim <= bounds.bottom) {
-          x = bounds.right - thicknessDim
-          y = cursor
-          cursor += lengthDim + gap
-          fits = true
-        }
-        break
-      case 'bottom':
-        if (cursor - lengthDim >= bounds.left) {
-          x = cursor - lengthDim
-          y = bounds.bottom - thicknessDim
-          cursor -= lengthDim + gap
-          fits = true
-        }
-        break
-      case 'left':
-        if (cursor - lengthDim >= bounds.top) {
-          x = bounds.left
-          y = cursor - lengthDim
-          cursor -= lengthDim + gap
-          fits = true
-        }
-        break
-    }
-
-    if (fits) {
-      placed.push({
-        imageId: img.id,
-        rect: { x, y, width: img.width, height: img.height },
-        scaleFactor: 1.0,
-        rotated: false
-      })
-      maxThickness = Math.max(maxThickness, thicknessDim)
-    } else {
-      remaining.push(img)
-    }
-  }
-
-  return { placed, remaining, maxThickness }
-}
-
-interface ScaleResult {
-  placements: PlacedImage[]
-  newThickness: number
+/** A layout that respects the minimum image size beats one that does not. */
+function isBetter(a: Candidate, b: Candidate): boolean {
+  if (a.meetsMinSize !== b.meetsMinSize) return a.meetsMinSize
+  return a.coverage > b.coverage
 }
 
 /**
- * Scale up images on an edge to fill remaining space.
- *
- * The math:
- * - For N images with lengths L1, L2, ... LN and (N-1) gaps of size G
- * - Current used length = L1 + L2 + ... + LN + (N-1)*G
- * - Available edge length = E
- * - We want: s*L1 + s*L2 + ... + s*LN + (N-1)*G = E
- * - So: s * (L1 + L2 + ... + LN) = E - (N-1)*G
- * - Scale factor s = (E - (N-1)*G) / (L1 + L2 + ... + LN)
- *
- * After scaling, we reposition images:
- * - Top edge: start at bounds.left, place left-to-right
- * - Right edge: start at bounds.top, place top-to-bottom, anchored to right
- * - Bottom edge: start at bounds.right, place right-to-left, anchored to bottom
- * - Left edge: start at bounds.bottom, place bottom-to-top, anchored to left
+ * One full layout for a given outer-ring thickness. Always places every image.
  */
-function scaleEdgeToFit(
-  edge: Edge,
-  placed: PlacedImage[],
-  bounds: { left: number; top: number; right: number; bottom: number },
-  gap: number
-): ScaleResult {
-  if (placed.length === 0) {
-    return { placements: [], newThickness: 0 }
+function layOut(
+  images: ImageDimensions[],
+  pageWidth: number,
+  pageHeight: number,
+  gap: number,
+  outerThickness: number,
+  decay: number
+): PlacedImage[] {
+  const placements: PlacedImage[] = []
+  const bounds: Bounds = { left: 0, top: 0, right: pageWidth, bottom: pageHeight }
+  let next = 0
+  let thickness = outerThickness
+
+  for (let turn = 0; next < images.length; turn++) {
+    const remaining = images.slice(next)
+    const fewEnough = remaining.length <= Math.max(1, images.length * MAX_CENTRE_SHARE)
+
+    if (fewEnough) {
+      const centre = fillCentre(remaining, bounds, gap)
+      if (centre.fit >= GOOD_CENTRE_FIT) {
+        placements.push(...centre.placements)
+        break
+      }
+    }
+
+    const edge = EDGES[turn % EDGES.length]
+    const count = stripCount(remaining, edge, bounds, gap, thickness)
+
+    if (count === 0) {
+      // No strip fits here any more: the rest closes the middle as well as it can
+      placements.push(...fillCentre(remaining, bounds, gap).placements)
+      break
+    }
+
+    placements.push(...placeStrip(remaining.slice(0, count), edge, bounds, gap))
+    next += count
+    thickness *= decay
   }
 
-  // Calculate edge length and image dimensions along the edge
-  let edgeLength: number
-  let sumOfLengths = 0
-  let maxOriginalThickness = 0
+  return placements
+}
+
+/** Length of an image along a strip, per unit of the strip's thickness. */
+function alongRatio(img: ImageDimensions, edge: Edge): number {
+  return edge === 'top' || edge === 'bottom' ? img.width / img.height : img.height / img.width
+}
+
+function edgeLength(edge: Edge, bounds: Bounds): number {
+  return edge === 'top' || edge === 'bottom'
+    ? bounds.right - bounds.left
+    : bounds.bottom - bounds.top
+}
+
+function edgeDepth(edge: Edge, bounds: Bounds): number {
+  return edge === 'top' || edge === 'bottom'
+    ? bounds.bottom - bounds.top
+    : bounds.right - bounds.left
+}
+
+/** The one thickness at which these images, side by side, span `length` exactly. */
+function justifiedThickness(ratioSum: number, count: number, length: number, gap: number): number {
+  return (length - (count - 1) * gap) / ratioSum
+}
+
+/**
+ * How many images from the front of the queue make the strip whose justified
+ * thickness is nearest the target. 0 when no strip can be made: the queue runs
+ * out before the strip is thin enough, or the strip would be deeper than the
+ * space left and leave nothing for the images after it.
+ */
+function stripCount(
+  images: ImageDimensions[],
+  edge: Edge,
+  bounds: Bounds,
+  gap: number,
+  target: number
+): number {
+  const length = edgeLength(edge, bounds)
+  const depth = edgeDepth(edge, bounds)
+  let ratioSum = 0
+  let previous = Infinity
+
+  for (let count = 1; count <= images.length; count++) {
+    ratioSum += alongRatio(images[count - 1], edge)
+    const thickness = justifiedThickness(ratioSum, count, length, gap)
+    if (thickness <= 0) return 0
+
+    if (thickness <= target) {
+      // Between this count and one fewer, take the thickness nearer the target
+      const chosen =
+        count > 1 && previous / target < target / thickness
+          ? { count: count - 1, thickness: previous }
+          : { count, thickness }
+      const leavesRoom = chosen.count === images.length || chosen.thickness + gap < depth
+      return leavesRoom && chosen.thickness <= depth ? chosen.count : 0
+    }
+    previous = thickness
+  }
+
+  return 0
+}
+
+/** Place a justified strip on an edge and pull that edge of the bounds inward. */
+function placeStrip(
+  images: ImageDimensions[],
+  edge: Edge,
+  bounds: Bounds,
+  gap: number
+): PlacedImage[] {
+  const ratioSum = images.reduce((sum, img) => sum + alongRatio(img, edge), 0)
+  const thickness = justifiedThickness(ratioSum, images.length, edgeLength(edge, bounds), gap)
+  const placements: PlacedImage[] = []
+
+  // top runs left to right, right runs top to bottom, bottom runs right to
+  // left, left runs bottom to top: the direction a spiral travels
+  let cursor = edge === 'top' ? bounds.left : edge === 'right' ? bounds.top : 0
+  if (edge === 'bottom') cursor = bounds.right
+  if (edge === 'left') cursor = bounds.bottom
+
+  for (const img of images) {
+    const along = alongRatio(img, edge) * thickness
+
+    switch (edge) {
+      case 'top':
+        placements.push(place(img, cursor, bounds.top, along, thickness))
+        cursor += along + gap
+        break
+      case 'right':
+        placements.push(place(img, bounds.right - thickness, cursor, thickness, along))
+        cursor += along + gap
+        break
+      case 'bottom':
+        placements.push(place(img, cursor - along, bounds.bottom - thickness, along, thickness))
+        cursor -= along + gap
+        break
+      case 'left':
+        placements.push(place(img, bounds.left, cursor - along, thickness, along))
+        cursor -= along + gap
+        break
+    }
+  }
 
   switch (edge) {
     case 'top':
-    case 'bottom':
-      edgeLength = bounds.right - bounds.left
-      for (const p of placed) {
-        sumOfLengths += p.rect.width
-        maxOriginalThickness = Math.max(maxOriginalThickness, p.rect.height)
-      }
+      bounds.top += thickness + gap
       break
     case 'right':
+      bounds.right -= thickness + gap
+      break
+    case 'bottom':
+      bounds.bottom -= thickness + gap
+      break
     case 'left':
-      edgeLength = bounds.bottom - bounds.top
-      for (const p of placed) {
-        sumOfLengths += p.rect.height
-        maxOriginalThickness = Math.max(maxOriginalThickness, p.rect.width)
-      }
+      bounds.left += thickness + gap
       break
   }
 
-  // Calculate the number of gaps (N-1 for N images)
-  const numGaps = placed.length - 1
-  const totalGapSpace = numGaps * gap
+  return placements
+}
 
-  // Available space for images (edge length minus gaps)
-  const availableForImages = edgeLength - totalGapSpace
+function place(
+  img: ImageDimensions,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): PlacedImage {
+  return {
+    imageId: img.id,
+    rect: { x, y, width, height },
+    scaleFactor: width / img.width,
+    rotated: false
+  }
+}
 
-  // Calculate scale factor
-  // s = availableForImages / sumOfLengths
-  let scaleFactor = availableForImages / sumOfLengths
+interface CentreFill {
+  placements: PlacedImage[]
+  /** 0-1: how much of the middle the images cover along its worse-fitting axis. */
+  fit: number
+}
 
-  // Cap scale factor to avoid excessive enlargement (max 1.5x)
-  // But we prefer to scale UP to fill space, not down
-  scaleFactor = Math.min(scaleFactor, 1.5)
-  scaleFactor = Math.max(scaleFactor, 1.0) // Don't scale down here
+/**
+ * Close the middle with every remaining image, as justified rows or justified
+ * columns, whichever comes nearest to filling it. The block is centred, and
+ * shrunk when it would otherwise spill out.
+ */
+function fillCentre(images: ImageDimensions[], bounds: Bounds, gap: number): CentreFill {
+  let best: CentreFill = { placements: [], fit: 0 }
 
-  // Calculate new thickness after scaling
-  const newThickness = maxOriginalThickness * scaleFactor
-
-  // Now reposition all images with new scaled dimensions
-  const newPlacements: PlacedImage[] = []
-
-  switch (edge) {
-    case 'top': {
-      // Place left to right, anchored to top
-      let cursor = bounds.left
-      for (const p of placed) {
-        const newWidth = p.rect.width * scaleFactor
-        const newHeight = p.rect.height * scaleFactor
-        newPlacements.push({
-          ...p,
-          rect: {
-            x: cursor,
-            y: bounds.top,
-            width: newWidth,
-            height: newHeight
-          },
-          scaleFactor: p.scaleFactor * scaleFactor
-        })
-        cursor += newWidth + gap
-      }
-      break
-    }
-    case 'right': {
-      // Place top to bottom, anchored to right edge
-      let cursor = bounds.top
-      for (const p of placed) {
-        const newWidth = p.rect.width * scaleFactor
-        const newHeight = p.rect.height * scaleFactor
-        newPlacements.push({
-          ...p,
-          rect: {
-            x: bounds.right - newWidth,
-            y: cursor,
-            width: newWidth,
-            height: newHeight
-          },
-          scaleFactor: p.scaleFactor * scaleFactor
-        })
-        cursor += newHeight + gap
-      }
-      break
-    }
-    case 'bottom': {
-      // Place right to left, anchored to bottom
-      // Images were placed right-to-left, so we traverse in reverse to maintain order
-      let cursor = bounds.right
-      for (const p of placed) {
-        const newWidth = p.rect.width * scaleFactor
-        const newHeight = p.rect.height * scaleFactor
-        newPlacements.push({
-          ...p,
-          rect: {
-            x: cursor - newWidth,
-            y: bounds.bottom - newHeight,
-            width: newWidth,
-            height: newHeight
-          },
-          scaleFactor: p.scaleFactor * scaleFactor
-        })
-        cursor -= newWidth + gap
-      }
-      break
-    }
-    case 'left': {
-      // Place bottom to top, anchored to left edge
-      let cursor = bounds.bottom
-      for (const p of placed) {
-        const newWidth = p.rect.width * scaleFactor
-        const newHeight = p.rect.height * scaleFactor
-        newPlacements.push({
-          ...p,
-          rect: {
-            x: bounds.left,
-            y: cursor - newHeight,
-            width: newWidth,
-            height: newHeight
-          },
-          scaleFactor: p.scaleFactor * scaleFactor
-        })
-        cursor -= newHeight + gap
-      }
-      break
+  for (const stacked of ['rows', 'columns'] as const) {
+    for (let bands = 1; bands <= images.length; bands++) {
+      const fill = fillCentreWith(images, bounds, gap, stacked, bands)
+      if (fill.fit > best.fit) best = fill
     }
   }
 
-  return { placements: newPlacements, newThickness }
+  return best
+}
+
+function fillCentreWith(
+  images: ImageDimensions[],
+  bounds: Bounds,
+  gap: number,
+  stacked: 'rows' | 'columns',
+  bandCount: number
+): CentreFill {
+  const rows = stacked === 'rows'
+  const edge: Edge = rows ? 'top' : 'left'
+  // `span` is the direction a band runs in, `stack` the direction bands pile up
+  const span = rows ? bounds.right - bounds.left : bounds.bottom - bounds.top
+  const stack = rows ? bounds.bottom - bounds.top : bounds.right - bounds.left
+  const bands = splitEvenly(images, bandCount, img => alongRatio(img, edge))
+  const stackGaps = (bands.length - 1) * gap
+
+  const thicknessAt = (bandSpan: number) =>
+    bands.map(band =>
+      justifiedThickness(
+        band.reduce((sum, img) => sum + alongRatio(img, edge), 0),
+        band.length,
+        bandSpan,
+        gap
+      )
+    )
+
+  let bandSpan = span
+  let thicknesses = thicknessAt(bandSpan)
+  let total = thicknesses.reduce((sum, t) => sum + t, 0) + stackGaps
+  if (thicknesses.some(t => t <= 0) || stack <= stackGaps) return { placements: [], fit: 0 }
+
+  let fit = total / stack
+  if (total > stack) {
+    // Too deep: narrow every band by the same amount until the pile fits
+    const shrink = (stack - stackGaps) / (total - stackGaps)
+    const inner = bands.map(band => span - (band.length - 1) * gap)
+    bandSpan = Math.min(...bands.map((band, i) => inner[i] * shrink + (band.length - 1) * gap))
+    thicknesses = thicknessAt(bandSpan)
+    total = thicknesses.reduce((sum, t) => sum + t, 0) + stackGaps
+    fit = bandSpan / span
+  }
+
+  const placements: PlacedImage[] = []
+  const spanStart = (rows ? bounds.left : bounds.top) + (span - bandSpan) / 2
+  let stackCursor = (rows ? bounds.top : bounds.left) + (stack - total) / 2
+
+  bands.forEach((band, i) => {
+    let spanCursor = spanStart
+    for (const img of band) {
+      const along = alongRatio(img, edge) * thicknesses[i]
+      placements.push(
+        rows
+          ? place(img, spanCursor, stackCursor, along, thicknesses[i])
+          : place(img, stackCursor, spanCursor, thicknesses[i], along)
+      )
+      spanCursor += along + gap
+    }
+    stackCursor += thicknesses[i] + gap
+  })
+
+  return { placements, fit }
+}
+
+/** Cut a list into `count` consecutive runs of roughly equal total weight. */
+function splitEvenly<T>(items: T[], count: number, weight: (item: T) => number): T[][] {
+  const total = items.reduce((sum, item) => sum + weight(item), 0)
+  const runs: T[][] = []
+  let run: T[] = []
+  let runningWeight = 0
+
+  items.forEach((item, index) => {
+    run.push(item)
+    runningWeight += weight(item)
+    const runsLeft = count - runs.length - 1
+    const itemsLeft = items.length - index - 1
+    const reachedShare = runningWeight >= (total * (runs.length + 1)) / count
+    if (runsLeft > 0 && (reachedShare || itemsLeft === runsLeft)) {
+      runs.push(run)
+      run = []
+    }
+  })
+  if (run.length > 0) runs.push(run)
+
+  return runs
 }
 
 export default spiralAlgorithm

@@ -21,9 +21,12 @@ of them, into a page-sized sheet ready to send to a printer:
   solving for a scale that fits everything. Four layout algorithms: Row
   Packing (good for similar-sized images), Masonry (Pinterest-style columns,
   good for portrait-heavy sets), Guillotine (space-efficient, best for mixed
-  sizes) and Spiral (fills from the edges inward). A seeded random number
-  generator drives the packing, so reprocessing without changing the seed
-  reproduces the same arrangement.
+  sizes) and Spiral (rings of images from the edges inward, closing in the
+  middle). Spiral justifies every strip to its edge, so it uses every image in
+  the pool, overlaps none and keeps each one's shape; it chooses the sizes
+  itself, so max downscale and size normalization do not change its result. A
+  seeded random number generator drives the packing, so reprocessing without
+  changing the seed reproduces the same arrangement.
 - **Calibration Sheet** renders a grid of colour/density variations of one
   image, so you can pick the variation that prints closest to what you see
   on screen.

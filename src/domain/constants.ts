@@ -328,7 +328,8 @@ export const COLLAGE_ALGORITHM_DESCRIPTIONS = {
   masonry:
     'Pinterest-style columns. Each image goes in the shortest column. Good for varied heights.',
   guillotine: 'Bin packing with guillotine cuts. Best space efficiency for mixed sizes.',
-  spiral: 'Place images spiraling inward from edges. Larger images on edges, smaller in center.',
+  spiral:
+    'Rings of images spiraling inward from the edges, each strip sized to fill its edge. Uses every image.',
   treemap: 'Recursive space partitioning. Maintains aspect ratios well.'
 } as const
 
