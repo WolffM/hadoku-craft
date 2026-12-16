@@ -4,7 +4,7 @@
  * Shared utility functions used across all collage layout algorithms
  */
 
-import type { ImageDimensions, AlgorithmOutput, PlacedImage } from '../types'
+import type { ImageDimensions, AlgorithmOutput, PlacedImage, CollageRect } from '../types'
 
 /**
  * Filter images that are too small to be placed
@@ -37,5 +37,28 @@ export function createEmptyOutput(images: ImageDimensions[]): AlgorithmOutput {
     placements: [],
     coverage: 0,
     unusedImageIds: images.map(i => i.id)
+  }
+}
+
+export interface PixelRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * A placement's box in whole pixels. Each EDGE is rounded, not the size: two
+ * boxes that share an edge in inches then share it in pixels. Rounding x and
+ * width separately leaves a one-pixel white line (or overlap) between them.
+ */
+export function pixelRect(rect: CollageRect, dpi: number): PixelRect {
+  const x = Math.round(rect.x * dpi)
+  const y = Math.round(rect.y * dpi)
+  return {
+    x,
+    y,
+    width: Math.round((rect.x + rect.width) * dpi) - x,
+    height: Math.round((rect.y + rect.height) * dpi) - y
   }
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { spiralAlgorithm } from './spiral'
 import { imagesToDimensions, optimizeScaleFactor } from '../optimization'
+import { pixelRect } from '../utils'
 import type { SpiralCentre } from '../../../types'
 import type { AlgorithmInput, PlacedImage } from '../types'
 
@@ -98,10 +99,17 @@ describe.each(CENTRES)('spiralAlgorithm, %s centre', centre => {
         }
       })
 
-      it(`keeps every aspect ratio on ${page.name} with ${count}`, () => {
+      it(`keeps every shape, or marks the box for a small crop, on ${page.name} with ${count}`, () => {
         const shapes = new Map(pool(count).map(img => [img.id, img.aspectRatio]))
         for (const p of run().placements) {
-          expect(p.rect.width / p.rect.height).toBeCloseTo(shapes.get(p.imageId)!, 6)
+          const box = p.rect.width / p.rect.height
+          const shape = shapes.get(p.imageId)!
+          if (p.fit === 'cover') {
+            // At most 15% of the photo's width or height is trimmed
+            expect(Math.min(box / shape, shape / box)).toBeGreaterThan(0.85 - EPSILON)
+          } else {
+            expect(box).toBeCloseTo(shape, 6)
+          }
           expect(p.rotated).toBe(false)
         }
       })
@@ -179,6 +187,56 @@ describe('spiralAlgorithm', () => {
     const touchesTop = placements.filter(p => p.rect.y < EPSILON)
     const width = touchesTop.reduce((sum, p) => sum + p.rect.width, 0)
     expect(width).toBeCloseTo(19, 6)
+  })
+
+  // The middle used to float in the space left for it: two thin white lines
+  // across a 5700x3900 print, on every seed
+  it('leaves no white pixel on a full page of even tiles or around a hero, at print size', () => {
+    const dpi = 300
+    for (const [pageWidth, pageHeight] of [
+      [19, 13],
+      [13, 19]
+    ]) {
+      const width = pageWidth * dpi
+      const height = pageHeight * dpi
+      for (const centre of ['tiles', 'hero'] as const) {
+        for (const seed of [1, 2, 3, 4, 5]) {
+          const { placements, coverage } = spiralAlgorithm(
+            input(36, pageWidth, pageHeight, seed, centre)
+          )
+          expect(coverage).toBeCloseTo(1, 9)
+
+          const painted = new Uint8Array(width * height)
+          for (const p of placements) {
+            const box = pixelRect(p.rect, dpi)
+            for (let y = box.y; y < box.y + box.height; y++) {
+              painted.fill(1, y * width + box.x, y * width + box.x + box.width)
+            }
+          }
+          expect(painted.indexOf(0)).toBe(-1)
+        }
+      }
+    }
+  })
+
+  it('rounds a shared edge to one pixel line, whichever box it is read from', () => {
+    const left = pixelRect({ x: 0, y: 0, width: 2.4983, height: 1.1117 }, 300)
+    const right = pixelRect({ x: 2.4983, y: 0, width: 2.4983, height: 1.1117 }, 300)
+    // 749.49 px each: rounding the widths gives 749 + 749 and loses a pixel
+    expect(left.x + left.width).toBe(right.x)
+    expect(right.x + right.width).toBe(Math.round(4.9966 * 300))
+  })
+
+  it('trims only the photos that close the middle', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const tiles = spiralAlgorithm(input(36, 19, 13, seed)).placements
+      // The rings take at least three quarters of the pool, and keep their shapes
+      expect(tiles.filter(p => p.fit === 'cover').length).toBeLessThanOrEqual(9)
+      const hero = spiralAlgorithm(input(36, 19, 13, seed, 'hero')).placements
+      expect(hero.filter(p => p.fit === 'cover').length).toBeLessThanOrEqual(1)
+      const empty = spiralAlgorithm(input(36, 19, 13, seed, 'empty')).placements
+      expect(empty.filter(p => p.fit === 'cover')).toEqual([])
+    }
   })
 
   it('is not shrunk or thinned by the scale search', () => {

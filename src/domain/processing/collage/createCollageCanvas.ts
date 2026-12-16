@@ -9,6 +9,7 @@ import { loadImage, resizeCanvasTransparent, createBlankSheet } from '../canvasU
 import type { CollagePoolImage, CollageLayoutResult, CropAnchor } from '../../types'
 import type { CreateCollageParams, CreateCollageResult, PlacedImage } from './types'
 import { optimizeScaleFactor, imagesToDimensions } from './optimization'
+import { pixelRect } from './utils'
 
 export interface CollageProgress {
   step: number
@@ -120,10 +121,13 @@ async function renderPlacedImage(
   settings: { allowCropping: boolean; maxCropPercent: number; cropAnchor: CropAnchor }
 ): Promise<void> {
   // Convert placement rect from inches to pixels
-  const destX = Math.round(placement.rect.x * dpi)
-  const destY = Math.round(placement.rect.y * dpi)
-  const destWidth = Math.round(placement.rect.width * dpi)
-  const destHeight = Math.round(placement.rect.height * dpi)
+  const {
+    x: destX,
+    y: destY,
+    width: destWidth,
+    height: destHeight
+  } = pixelRect(placement.rect, dpi)
+  if (destWidth <= 0 || destHeight <= 0) return
 
   // Load source image
   const img = await loadImage(source.dataUrl)
@@ -134,8 +138,14 @@ async function renderPlacedImage(
   let srcWidth = img.width
   let srcHeight = img.height
 
-  // Apply cropping if enabled
-  if (settings.allowCropping && placement.cropBox) {
+  if (placement.fit === 'cover') {
+    // The layout made this box another shape than the image: fill it, centred
+    const crop = calculateCrop(srcWidth, srcHeight, destWidth / destHeight, 1, 'center')
+    srcX = Math.round(crop.x)
+    srcY = Math.round(crop.y)
+    srcWidth = Math.max(1, Math.round(crop.width))
+    srcHeight = Math.max(1, Math.round(crop.height))
+  } else if (settings.allowCropping && placement.cropBox) {
     srcX = placement.cropBox.sx
     srcY = placement.cropBox.sy
     srcWidth = placement.cropBox.sw

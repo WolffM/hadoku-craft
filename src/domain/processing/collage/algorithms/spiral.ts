@@ -13,9 +13,16 @@
  * rectangle, which is what keeps the next strip from overlapping it and leaves
  * no ragged white between rings.
  *
- * An image keeps its aspect ratio and is never rotated. Its incoming size is
- * not used, only its shape: the layout picks every size itself, by trying a
- * range of ring thicknesses and keeping the one that scores best.
+ * An image is never rotated, and in the rings it keeps its exact shape. Strips
+ * of fixed shapes cannot also be made to meet in the middle, so the images that
+ * close it (the last tiles, or the hero) are trimmed a little instead: their
+ * boxes are stretched to the space left and marked `fit: 'cover'`, which has
+ * the renderer crop the photo to its box. Without that the middle floats in
+ * the space with a white line down each side.
+ *
+ * An image's incoming size is not used, only its shape: the layout picks every
+ * size itself, by trying a range of ring thicknesses and keeping the one that
+ * scores best.
  */
 
 import type { SpiralCentre } from '../../../types'
@@ -44,6 +51,12 @@ const GOOD_CENTRE_FIT = 0.97
  */
 const MAX_CENTRE_SHARE = 0.25
 
+/**
+ * The most of a photo's width or height that may be trimmed to close the
+ * middle. A middle that would need more keeps its shapes and shows white.
+ */
+const MAX_TRIM = 0.15
+
 /** What a candidate loses per doubling of its biggest tile over its smallest. */
 const UNEVEN_PENALTY = 0.05
 /** What it loses per page-fraction its middle is off the wanted size. */
@@ -53,6 +66,9 @@ const OFF_CENTRE_PENALTY = 2
 
 /** What a candidate gains per page-fraction of images, where cover is scored. */
 const COVER_WEIGHT = 5
+
+/** A page covered to within this is covered: the rest is float noise. */
+const FULL_COVER_SLACK = 1e-9
 
 export const DEFAULT_SPIRAL_CENTRE_SHARE = 0.25
 
@@ -69,12 +85,16 @@ interface Layout {
   evenCount: number
   /** The middle: the hero's box, or the blank left by `empty`. */
   centre: Bounds | null
+  /** Square inches of photo cropped away to close the middle. */
+  trimmed: number
 }
 
 interface Candidate {
   placements: PlacedImage[]
   score: number
   meetsMinSize: boolean
+  /** `tiles` and `hero`: no white is left anywhere. Always true for `empty`. */
+  closed: boolean
 }
 
 export function spiralAlgorithm(input: AlgorithmInput): AlgorithmOutput {
@@ -119,7 +139,11 @@ export function spiralAlgorithm(input: AlgorithmInput): AlgorithmOutput {
         score: score(layout, pageWidth, pageHeight, pageArea, centre, centreShare),
         meetsMinSize: layout.placements.every(
           p => Math.min(p.rect.width, p.rect.height) >= minImageSizeInches
-        )
+        ),
+        closed:
+          centre === 'empty' ||
+          gapInches > 0 ||
+          calculateCoverage(layout.placements, pageWidth, pageHeight) > 1 - FULL_COVER_SLACK
       }
       if (best === null || isBetter(candidate, best)) {
         best = candidate
@@ -143,9 +167,13 @@ export function spiralAlgorithm(input: AlgorithmInput): AlgorithmOutput {
   }
 }
 
-/** A layout that respects the minimum image size beats one that does not. */
+/**
+ * A layout that respects the minimum image size beats one that does not; then
+ * one with no white beats one with a sliver of it, which the eye finds first.
+ */
 function isBetter(a: Candidate, b: Candidate): boolean {
   if (a.meetsMinSize !== b.meetsMinSize) return a.meetsMinSize
+  if (a.closed !== b.closed) return a.closed
   return a.score > b.score
 }
 
@@ -155,7 +183,7 @@ function area(p: PlacedImage): number {
 
 /**
  * Higher is better. Every mode wants tiles of like size (a hero aside). `tiles` and
- * `hero` then want the page covered; `hero` and `empty` want the middle at the
+ * `hero` then want the page covered by untrimmed photo; `hero` and `empty` want the middle at the
  * asked size and in the centre of the page. `empty` does not score cover: its
  * rings always tile everything but the hole.
  */
@@ -172,7 +200,9 @@ function score(
   let total = -UNEVEN_PENALTY * uneven
 
   if (centre !== 'empty') {
-    total += COVER_WEIGHT * calculateCoverage(layout.placements, pageWidth, pageHeight)
+    // Photo trimmed away counts like white: neither shows any picture
+    const covered = calculateCoverage(layout.placements, pageWidth, pageHeight)
+    total += COVER_WEIGHT * (covered - layout.trimmed / pageArea)
   }
 
   if (layout.centre !== null) {
@@ -223,8 +253,9 @@ function layOut(
 
       if (count === 0) {
         // Well filled, or no strip fits here any more: the rest closes the middle
-        placements.push(...(closing ?? fillCentre(remaining, bounds, gap)).placements)
-        return { placements, evenCount: placements.length, centre: null }
+        const fill = closing ?? fillCentre(remaining, bounds, gap)
+        placements.push(...fill.placements)
+        return { placements, evenCount: placements.length, centre: null, trimmed: fill.trimmed }
       }
       placements.push(...placeStrip(remaining.slice(0, count), edge, bounds, gap))
       next += count
@@ -239,23 +270,25 @@ function layOut(
     thickness *= decay
   }
 
-  if (centre === 'tiles') return { placements, evenCount: placements.length, centre: null }
+  if (centre === 'tiles') {
+    return { placements, evenCount: placements.length, centre: null, trimmed: 0 }
+  }
   if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) return null
 
   const evenCount = placements.length
-  if (hero === null) return { placements, evenCount, centre: { ...bounds } }
+  if (hero === null) return { placements, evenCount, centre: { ...bounds }, trimmed: 0 }
 
-  const heroBox = contain(hero, bounds)
-  placements.push(
-    place(
-      hero,
-      heroBox.left,
-      heroBox.top,
-      heroBox.right - heroBox.left,
-      heroBox.bottom - heroBox.top
-    )
-  )
-  return { placements, evenCount, centre: heroBox }
+  const heroBox = heroBounds(hero, bounds)
+  const width = heroBox.right - heroBox.left
+  const height = heroBox.bottom - heroBox.top
+  const heroPlacement = place(hero, heroBox.left, heroBox.top, width, height)
+  placements.push(heroPlacement)
+  return {
+    placements,
+    evenCount,
+    centre: heroBox,
+    trimmed: width * height * trimOf(heroPlacement, hero)
+  }
 }
 
 /**
@@ -267,14 +300,20 @@ function pickHero(images: ImageDimensions[], pageWidth: number, pageHeight: numb
   return images.find(img => img.width >= img.height === pageIsWide) ?? images[0]
 }
 
-/** The largest box of the image's shape that fits the bounds, centred in them. */
-function contain(img: ImageDimensions, bounds: Bounds): Bounds {
-  const scale = Math.min(
-    (bounds.right - bounds.left) / img.width,
-    (bounds.bottom - bounds.top) / img.height
+/**
+ * The hero's box: the whole middle when trimming the photo to it stays within
+ * MAX_TRIM, else the largest box of the nearest allowed shape, centred.
+ */
+function heroBounds(img: ImageDimensions, bounds: Bounds): Bounds {
+  const boundsWidth = bounds.right - bounds.left
+  const boundsHeight = bounds.bottom - bounds.top
+  const shape = img.width / img.height
+  const boxShape = Math.min(
+    Math.max(boundsWidth / boundsHeight, shape * (1 - MAX_TRIM)),
+    shape / (1 - MAX_TRIM)
   )
-  const width = img.width * scale
-  const height = img.height * scale
+  const height = Math.min(boundsHeight, boundsWidth / boxShape)
+  const width = height * boxShape
   const left = (bounds.left + bounds.right - width) / 2
   const top = (bounds.top + bounds.bottom - height) / 2
   return { left, top, right: left + width, bottom: top + height }
@@ -408,6 +447,7 @@ function placeStrip(
   return placements
 }
 
+/** A box whose shape is not the image's own is filled by cropping the image. */
 function place(
   img: ImageDimensions,
   x: number,
@@ -415,27 +455,43 @@ function place(
   width: number,
   height: number
 ): PlacedImage {
-  return {
+  const placed: PlacedImage = {
     imageId: img.id,
     rect: { x, y, width, height },
-    scaleFactor: width / img.width,
+    scaleFactor: Math.max(width / img.width, height / img.height),
     rotated: false
   }
+  if (trimOf(placed, img) > SAME_SHAPE) placed.fit = 'cover'
+  return placed
+}
+
+/** Shapes this close are the same shape: the difference is float noise. */
+const SAME_SHAPE = 1e-9
+
+/** 0-1: the share of the image that cropping it to its box cuts away. */
+function trimOf(placed: PlacedImage, img: ImageDimensions): number {
+  const box = placed.rect.width / placed.rect.height
+  const shape = img.width / img.height
+  return 1 - Math.min(box / shape, shape / box)
 }
 
 interface CentreFill {
   placements: PlacedImage[]
-  /** 0-1: how much of the middle the images cover along its worse-fitting axis. */
+  /** 0-1: how much of the middle the images cover, untrimmed, along its worse-fitting axis. */
   fit: number
+  /** Square inches of photo cropped away to make the images fill the middle. */
+  trimmed: number
 }
 
 /**
  * Close the middle with every remaining image, as justified rows or justified
- * columns, whichever comes nearest to filling it. The block is centred, and
- * shrunk when it would otherwise spill out.
+ * columns, whichever comes nearest to filling it. The bands are then made
+ * thicker or thinner until they fill it exactly, each image trimmed to its new
+ * box. When that would trim more than MAX_TRIM the shapes are kept instead and
+ * the block is centred, shrunk if it would otherwise spill out.
  */
 function fillCentre(images: ImageDimensions[], bounds: Bounds, gap: number): CentreFill {
-  let best: CentreFill = { placements: [], fit: 0 }
+  let best: CentreFill = { placements: [], fit: 0, trimmed: 0 }
 
   for (const stacked of ['rows', 'columns'] as const) {
     for (let bands = 1; bands <= images.length; bands++) {
@@ -475,10 +531,21 @@ function fillCentreWith(
   let bandSpan = span
   let thicknesses = thicknessAt(bandSpan)
   let total = thicknesses.reduce((sum, t) => sum + t, 0) + stackGaps
-  if (thicknesses.some(t => t <= 0) || stack <= stackGaps) return { placements: [], fit: 0 }
+  if (thicknesses.some(t => t <= 0) || stack <= stackGaps) {
+    return { placements: [], fit: 0, trimmed: 0 }
+  }
 
-  let fit = total / stack
-  if (total > stack) {
+  // What the bands' thickness must be multiplied by to pile up to the middle exactly
+  const stretch = (stack - stackGaps) / (total - stackGaps)
+  let fit = Math.min(stretch, 1 / stretch)
+  const exact = fit >= 1 - MAX_TRIM
+  // The images' own lengths along the band; stretched bands keep them
+  const lengths = thicknesses
+
+  if (exact) {
+    thicknesses = thicknesses.map(t => t * stretch)
+    total = stack
+  } else if (total > stack) {
     // Too deep: narrow every band by the same amount until the pile fits
     const shrink = (stack - stackGaps) / (total - stackGaps)
     const inner = bands.map(band => span - (band.length - 1) * gap)
@@ -487,6 +554,7 @@ function fillCentreWith(
     total = thicknesses.reduce((sum, t) => sum + t, 0) + stackGaps
     fit = bandSpan / span
   }
+  const alongThickness = exact ? lengths : thicknesses
 
   const placements: PlacedImage[] = []
   const spanStart = (rows ? bounds.left : bounds.top) + (span - bandSpan) / 2
@@ -495,7 +563,7 @@ function fillCentreWith(
   bands.forEach((band, i) => {
     let spanCursor = spanStart
     for (const img of band) {
-      const along = alongRatio(img, edge) * thicknesses[i]
+      const along = alongRatio(img, edge) * alongThickness[i]
       placements.push(
         rows
           ? place(img, spanCursor, stackCursor, along, thicknesses[i])
@@ -506,7 +574,8 @@ function fillCentreWith(
     stackCursor += thicknesses[i] + gap
   })
 
-  return { placements, fit }
+  const trimmed = exact ? span * stack * (1 - fit) : 0
+  return { placements, fit, trimmed }
 }
 
 /** Cut a list into `count` consecutive runs of roughly equal total weight. */

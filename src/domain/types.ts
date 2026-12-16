@@ -332,6 +332,8 @@ export interface PlacedImage {
   rect: CollageRect
   scaleFactor: number
   cropBox?: { sx: number; sy: number; sw: number; sh: number }
+  /** `cover`: the box is not the image's shape; crop the image, centred, to fill it. */
+  fit?: 'cover'
   rotated: boolean
 }
 

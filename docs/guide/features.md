@@ -22,9 +22,12 @@ of them, into a page-sized sheet ready to send to a printer:
   Packing (good for similar-sized images), Masonry (Pinterest-style columns,
   good for portrait-heavy sets), Guillotine (space-efficient, best for mixed
   sizes) and Spiral (rings of images from the edges inward). Spiral justifies
-  every strip to its edge, so it uses every image in the pool, overlaps none
-  and keeps each one's shape; it chooses the sizes itself, so max downscale and
-  size normalization do not change its result. Its **Centre** setting decides
+  every strip to its edge, so it uses every image in the pool and overlaps
+  none. Photos in the rings keep their exact shape; the few that close the
+  middle (or the hero) are cropped by a few percent, 15% of a side at most, so
+  the page is covered with no white line between pictures. It chooses the sizes
+  itself, so max downscale and size normalization do not change its result. Its
+  **Centre** setting decides
   the middle of the page: _Even tiles_ closes it with photos the size of the
   rest, _One big photo_ gives it to a single hero, and _Empty_ leaves it blank
   for something you add later. A slider sets how much of the page the hero or

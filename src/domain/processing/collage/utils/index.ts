@@ -3,4 +3,10 @@
  * Re-exports all shared utilities for collage algorithms
  */
 
-export { filterValidImages, calculateCoverage, createEmptyOutput } from './algorithmHelpers'
+export {
+  filterValidImages,
+  calculateCoverage,
+  createEmptyOutput,
+  pixelRect
+} from './algorithmHelpers'
+export type { PixelRect } from './algorithmHelpers'
