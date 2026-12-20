@@ -7,6 +7,13 @@
 import type { ImageDimensions, AlgorithmOutput, PlacedImage, CollageRect } from '../types'
 
 /**
+ * An uploaded image is sized as if it were this many pixels per inch. It is
+ * only a yardstick: a placement's scaleFactor is then inches of box per
+ * source inch, and SOURCE_DPI / scaleFactor the photo's own pixels per printed inch.
+ */
+export const SOURCE_DPI = 300
+
+/**
  * Filter images that are too small to be placed
  */
 export function filterValidImages(

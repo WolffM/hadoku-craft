@@ -9,7 +9,7 @@ import { loadImage, resizeCanvasTransparent, createBlankSheet } from '../canvasU
 import type { CollagePoolImage, CollageLayoutResult, CropAnchor } from '../../types'
 import type { CreateCollageParams, CreateCollageResult, PlacedImage } from './types'
 import { optimizeScaleFactor, imagesToDimensions } from './optimization'
-import { pixelRect } from './utils'
+import { pixelRect, SOURCE_DPI } from './utils'
 
 export interface CollageProgress {
   step: number
@@ -38,14 +38,13 @@ export async function createCollageCanvas(
   const pageHeightInches = settings.landscape ? paperSize[0] : paperSize[1]
 
   // Convert images to dimensions in inches based on their native resolution
-  // Assume 300 DPI as base resolution for uploaded images
   const imageDimensions = imagesToDimensions(
     images.map(img => ({
       id: img.id,
       width: img.width,
       height: img.height
     })),
-    300 // Base DPI for source images
+    SOURCE_DPI
   )
 
   reportProgress(0, images.length + 1, 'Calculating optimal layout...')

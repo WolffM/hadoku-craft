@@ -20,15 +20,17 @@
  * the renderer crop the photo to its box. Without that the middle floats in
  * the space with a white line down each side.
  *
- * An image's incoming size is not used, only its shape: the layout picks every
- * size itself, by trying a range of ring thicknesses and keeping the one that
- * scores best.
+ * The layout picks every size itself, by trying a range of ring thicknesses and
+ * keeping the one that scores best. An image's pixel count then decides which
+ * box it gets: among photos of one shape the bigger boxes go to the photos with
+ * more pixels, since a big photo can be shrunk further before it goes soft, and
+ * a layout that prints any photo under SHARP_PPI loses score for it.
  */
 
 import type { SpiralCentre } from '../../../types'
 import type { AlgorithmInput, AlgorithmOutput, PlacedImage, ImageDimensions } from '../types'
 import { SeededRandom } from '../randomization'
-import { filterValidImages, calculateCoverage, createEmptyOutput } from '../utils'
+import { filterValidImages, calculateCoverage, createEmptyOutput, SOURCE_DPI } from '../utils'
 
 type Edge = 'top' | 'right' | 'bottom' | 'left'
 
@@ -63,6 +65,11 @@ const UNEVEN_PENALTY = 0.05
 const CENTRE_SIZE_PENALTY = 3
 /** What it loses per page-fraction its middle sits off the page's centre. */
 const OFF_CENTRE_PENALTY = 2
+
+/** A photo printed with at least this many of its own pixels per inch looks sharp. */
+export const SHARP_PPI = 200
+/** What a candidate loses per halving of its softest photo's pixels per inch below SHARP_PPI. */
+const SOFT_PENALTY = 1
 
 /** What a candidate gains per page-fraction of images, where cover is scored. */
 const COVER_WEIGHT = 5
@@ -133,6 +140,7 @@ export function spiralAlgorithm(input: AlgorithmInput): AlgorithmOutput {
         centre
       )
       if (layout === null) continue
+      sharpen(layout, queue)
 
       const candidate: Candidate = {
         placements: layout.placements,
@@ -199,6 +207,9 @@ function score(
   const uneven = tiles.length > 1 ? Math.log2(Math.max(...tiles) / Math.min(...tiles)) : 0
   let total = -UNEVEN_PENALTY * uneven
 
+  const softest = Math.min(...layout.placements.map(printedPpi))
+  if (softest < SHARP_PPI) total -= SOFT_PENALTY * Math.log2(SHARP_PPI / softest)
+
   if (centre !== 'empty') {
     // Photo trimmed away counts like white: neither shows any picture
     const covered = calculateCoverage(layout.placements, pageWidth, pageHeight)
@@ -216,6 +227,39 @@ function score(
   }
 
   return total
+}
+
+/** How many of the photo's own pixels land on each printed inch of its box. */
+export function printedPpi(placed: PlacedImage): number {
+  return SOURCE_DPI / placed.scaleFactor
+}
+
+/**
+ * Hand the boxes out again among photos of one shape: the biggest box to the
+ * photo with the most pixels, and so on down. Shapes are untouched, so nothing
+ * moves on the page but which photo sits where. A hero keeps its box.
+ */
+function sharpen(layout: Layout, images: ImageDimensions[]): void {
+  const byId = new Map(images.map(img => [img.id, img]))
+  const sameShape = new Map<string, number[]>()
+  for (let i = 0; i < layout.evenCount; i++) {
+    const key = byId.get(layout.placements[i].imageId)!.aspectRatio.toFixed(6)
+    sameShape.set(key, [...(sameShape.get(key) ?? []), i])
+  }
+
+  for (const slots of sameShape.values()) {
+    if (slots.length < 2) continue
+    // Ties keep the order the seed dealt: both sorts are stable
+    const boxes = [...slots].sort((a, b) => area(layout.placements[b]) - area(layout.placements[a]))
+    const photos = slots
+      .map(i => byId.get(layout.placements[i].imageId)!)
+      .sort((a, b) => b.area - a.area)
+    const rects = boxes.map(i => layout.placements[i].rect)
+    boxes.forEach((slot, rank) => {
+      const { x, y, width, height } = rects[rank]
+      layout.placements[slot] = place(photos[rank], x, y, width, height)
+    })
+  }
 }
 
 /**
@@ -293,11 +337,16 @@ function layOut(
 
 /**
  * The first image the seed dealt that lies the way the page does, so the hero
- * can fill a middle of the page's own proportions. Any image when none does.
+ * can fill a middle of the page's own proportions, and that has at least the
+ * pool's median pixel count. Any image when none does.
  */
 function pickHero(images: ImageDimensions[], pageWidth: number, pageHeight: number) {
   const pageIsWide = pageWidth >= pageHeight
-  return images.find(img => img.width >= img.height === pageIsWide) ?? images[0]
+  const lying = images.filter(img => img.width >= img.height === pageIsWide)
+  // The hero is shrunk least of all, so it is not one of the pool's smaller photos
+  const areas = images.map(img => img.area).sort((a, b) => a - b)
+  const median = areas[Math.floor(areas.length / 2)]
+  return lying.find(img => img.area >= median) ?? lying[0] ?? images[0]
 }
 
 /**

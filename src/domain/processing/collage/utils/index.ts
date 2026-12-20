@@ -7,6 +7,7 @@ export {
   filterValidImages,
   calculateCoverage,
   createEmptyOutput,
-  pixelRect
+  pixelRect,
+  SOURCE_DPI
 } from './algorithmHelpers'
 export type { PixelRect } from './algorithmHelpers'

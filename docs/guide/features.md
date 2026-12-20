@@ -26,7 +26,13 @@ of them, into a page-sized sheet ready to send to a printer:
   none. Photos in the rings keep their exact shape; the few that close the
   middle (or the hero) are cropped by a few percent, 15% of a side at most, so
   the page is covered with no white line between pictures. It chooses the sizes
-  itself, so max downscale and size normalization do not change its result. Its
+  itself, so max downscale and size normalization do not change its result.
+  It also weighs pixel count: among photos of one shape, the bigger boxes go to
+  the photos with more pixels, because a large photo can be shrunk further
+  before it loses definition, and a small one stays in a box small enough to
+  print sharp. The pool header shows the result as **softest N ppi**, the fewest
+  of its own pixels any photo keeps per printed inch; under 200 it turns to a
+  warning. Its
   **Centre** setting decides
   the middle of the page: _Even tiles_ closes it with photos the size of the
   rest, _One big photo_ gives it to a single hero, and _Empty_ leaves it blank

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { spiralAlgorithm } from './spiral'
+import { spiralAlgorithm, printedPpi, SHARP_PPI } from './spiral'
 import { imagesToDimensions, optimizeScaleFactor } from '../optimization'
 import { pixelRect } from '../utils'
 import type { SpiralCentre } from '../../../types'
@@ -290,6 +290,40 @@ describe('spiralAlgorithm', () => {
     expect(a.placements.slice(0, 4).map(p => p.imageId)).not.toEqual(
       c.placements.slice(0, 4).map(p => p.imageId)
     )
+  })
+
+  it('gives the smaller boxes of a shape to the photos with fewer pixels', () => {
+    // Ten photos of one shape, from 640 px to 4080 px tall, among the usual pool
+    const sizes = [640, 960, 1280, 1600, 2000, 2400, 2800, 3200, 3600, 4080]
+    const images = [
+      ...pool(26),
+      ...imagesToDimensions(
+        sizes.map(height => ({ id: `tall-${height}`, width: height * 0.75, height })),
+        300
+      )
+    ]
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const { placements } = spiralAlgorithm({ ...input(36, 19, 13, seed), images })
+      expect(placements).toHaveLength(36)
+      const boxes = sizes.map(height => {
+        const { rect } = placements.find(p => p.imageId === `tall-${height}`)!
+        return rect.width * rect.height
+      })
+      for (let i = 1; i < boxes.length; i++) {
+        expect(boxes[i]).toBeGreaterThanOrEqual(boxes[i - 1] - EPSILON)
+      }
+      // The 480 x 640 photo is the one a blind shuffle prints soft
+      expect(Math.min(...placements.map(printedPpi))).toBeGreaterThanOrEqual(SHARP_PPI)
+    }
+  })
+
+  it('reports the pixels each photo keeps per printed inch', () => {
+    const images = pool(36)
+    const pixels = new Map(images.map(img => [img.id, img.width * 300]))
+    for (const p of spiralAlgorithm(input(36, 19, 13)).placements) {
+      if (p.fit === 'cover') continue
+      expect(printedPpi(p)).toBeCloseTo(pixels.get(p.imageId)! / p.rect.width, 6)
+    }
   })
 
   it('returns everything unused when no image is big enough', () => {
